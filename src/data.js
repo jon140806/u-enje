@@ -212,7 +212,10 @@ function validTheoryLesson(lesson) {
 function validLecture(lecture) {
   const coordinate = value => Number.isFinite(value) && value>=0 && value<=100
   const labels = value => optionalRecords(value,8,label=>str(label.text,60) && coordinate(label.x) && coordinate(label.y))
+  const example = value => value==null || (isRecord(value) && str(value.title,300) && str(value.text,2_000) &&
+    str(value.alt,1_000) && str(value.asset,240) && /^images\/[a-z\d][a-z\d._-]*\.(?:png|jpe?g|webp)$/i.test(value.asset))
   return isRecord(lecture) && str(lecture.intro,4_000) && str(lecture.source) && optionalStr(lecture.group,160) &&
+    example(lecture.example) &&
     Array.isArray(lecture.frames) && lecture.frames.length>0 && records(lecture.frames,24,frame=>
       routeId(frame.id) && str(frame.title,300) && validDiagram(frame.diagram) && optionalStr(frame.source,4_000) &&
       optionalStr(frame.formula,4_000) && optionalStr(frame.reason,4_000) &&

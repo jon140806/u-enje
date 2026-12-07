@@ -24,7 +24,7 @@ Razvojna in produkcijska naslova imata ločeno shrambo. Ostani na istem naslovu 
 
 Ko odpreš lokalno Učnico, je **Strojni elementi → 1. kolokvij** že pripravljen. **Danes** prikaže naslednji korak in razpored, napredek pa je na vrhu vsakega zaslona. Privzeti dnevni čas je 35 minut. Na dnu strani **Danes** je opisan obseg ocenjevanja.
 
-**Snov** odpre teorijo iz predavanj. Kazalo te vodi po poglavjih s kratkimi razlagami, ločenimi skicami in pomeni simbolov ob formulah. Oznaka **V starih vprašanjih** pove, kateri deli so se pojavili v arhivu. V Naloge in Kartice vadiš izpitni priklic. Graf in kratek odgovor na kartici se pokažeta po obratu.
+**Snov** odpre teorijo iz predavanj. Vsako poglavje začne s slikovnim primerom iz prakse in pojasnilom, kaj gledaš. Sledijo označene skice, grafi in pomeni simbolov ob formulah. Oznaka **V starih vprašanjih** pove, kateri deli so se pojavili v arhivu. V Naloge in Kartice vadiš izpitni priklic. Graf in kratek odgovor na kartici se pokažeta po obratu.
 
 ### Priprava naslednjih ocenjevanj
 

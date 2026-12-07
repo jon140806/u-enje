@@ -4,7 +4,11 @@
 
 **Snov** sledi izključno uporabnikovim predavanjem in zapiskom. Poglavja razporedi po zaporedju predavanj ter navedi datoteko in strani. Zapleten pojav pokaži z več manjšimi skicami. Na skico napiši ime osi, smer sile, del prereza ali točko odčitka. Besedne oznake morajo biti vidne takoj. Kratka razlaga pove, kaj na sliki opazimo in zakaj je to pomembno.
 
-Matematiko izpiši s KaTeX. Ključne enačbe naj bodo v samostojnih vrsticah z indeksi in eksponenti. Poleg formule dodaj kratek seznam simbolov z njihovimi pomeni in enotami. Na telefonu obdrži čitljivo velikost pisave. Preveri izris in robove pri 360 px ter matematično enakovrednost zapisa.
+Poglavje odpri s konkretnim slikovnim primerom, kot so vzorec v preskusnem stroju, ekscentrično vlečen nosilec ali dejanski tip spoja. Na kratko povej, kaj gledamo, kje deluje sila, kaj bomo na skici izmerili ali odčitali in zakaj. Nato prikaži označeno tehnično skico in graf. Ustvarjeno sliko označi kot ilustracijo. Oblike krivulj, osi, značilne točke in označbe preveri na izrisanih straneh predavanj.
+
+Matematiko izpiši s KaTeX. Ključne enačbe naj bodo v samostojnih vrsticah z indeksi in eksponenti. Poleg formule dodaj kratek seznam simbolov z njihovimi pomeni in enotami. Posamezni simboli in formule v stavku naj tečejo z besedilom brez lastnih drsnikov. Na telefonu obdrži čitljivo velikost pisave. Preveri izris in robove pri 360 px ter matematično enakovrednost zapisa.
+
+Pri nateznem preskusu uporabi ločeni obliki krivulj. Izrazito tečenje ima zgornjo mejo $R_{eH}$, padec k spodnji $R_{eL}$ in območje tečenja. Pri neizrazitem tečenju pokaži gladek prehod ter vzporednico z elastičnim delom iz $\varepsilon=0{,}2\,\%$, ki določi $R_{p0,2}$. Označi tudi $R_m$ in mesto pretrga, kjer sta prikazana v predavanjih.
 
 V Snovi arhiv označi samo ob delu predavanja, ki se konkretno pojavi v starem vprašanju. K oznaki zapiši rok ali zbirko in številko vprašanja. Izpitna vprašanja za vajo sodijo v Naloge in Kartice.
 

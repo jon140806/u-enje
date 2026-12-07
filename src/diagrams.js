@@ -1,4 +1,5 @@
 import { jointDiagrams } from './joint-diagrams.js'
+import { dynamicsDiagrams } from './dynamics-diagrams.js'
 
 const ink = '#203648'
 const muted = '#486272'
@@ -65,6 +66,15 @@ function painter(ctx) {
     ctx.textBaseline = 'middle'
     ctx.fillText(text, x, y)
   }
+  function indexed(base,sub,x,y,colour,size=28) {
+    ctx.font = `600 ${size}px "IBM Plex Sans", system-ui, sans-serif`
+    const baseWidth=ctx.measureText(base).width
+    const subSize=Math.round(size*.65)
+    ctx.font = `600 ${subSize}px "IBM Plex Sans", system-ui, sans-serif`
+    const subWidth=ctx.measureText(sub).width
+    label(base,x-baseWidth-subWidth,y,colour,'left',size)
+    label(sub,x-subWidth,y+size*.22,colour,'left',subSize)
+  }
   function head([x, y], angle, colour, size) {
     const wing = 0.46
     polygon([[x, y],
@@ -91,30 +101,11 @@ function painter(ctx) {
     line([[x, y - 5], [x, y + 6]], ink, 2)
     label(text, x, y + 27, ink, 'center', 21)
   }
-  return { line, curve, polygon, box, circle, label, arrow, measure, axes, tick }
+  return { line, curve, polygon, box, circle, label, indexed, arrow, measure, axes, tick }
 }
 
 function tensile(p) {
-  p.axes(77, 263, 'ε', 'σ', 545)
-  p.line([[77, 113], [191, 113]], amber, 1.8, dash)
-  p.line([[77, 62], [375, 62]], plum, 1.8, dash)
-  p.line([[375, 62], [375, 263]], plum, 1.5, dash)
-  p.line([[116, 263], [218, 59]], amber, 2.6, dash)
-  p.line([[77, 263], [148, 121]], teal, 4)
-  p.curve([148, 121], [
-    [151, 116, 166, 115, 191, 113],
-    [242, 107, 305, 62, 375, 62],
-    [420, 62, 461, 77, 488, 106],
-  ])
-  p.circle(191, 113, 5, amber, paper)
-  p.circle(375, 62, 5, plum, paper)
-  p.label('Rₚ₀,₂', 65, 113, amber, 'right')
-  p.label('Rₘ', 65, 62, plum, 'right')
-  p.label('0', 66, 284, muted, 'right', 21)
-  p.tick(116, 263, '0,2 %')
-  p.label('Vzporednica', 223, 199, amber)
-  p.line([[212, 199], [170, 199], [148, 196]], amber, 1.8)
-  p.label('Največja napetost', 395, 36, plum)
+  tensileProof(p)
 }
 
 function testPiece(p) {
@@ -140,51 +131,68 @@ function testPiece(p) {
 }
 
 function tensileAxes(p) {
-  p.axes(94, 258, 'ε [%]', 'σ [MPa]', 553, 40)
+  p.axes(105, 264, 'ε [%]', 'σ [MPa]', 553, 34)
+}
+
+function fractureMark(p,x,y) {
+  p.line([[x-5,y-7],[x+5,y+7]],ink,2.4)
+  p.line([[x+5,y-7],[x-5,y+7]],ink,2.4)
+}
+
+function peakAndBreak(p,peak,end) {
+  p.line([[105,peak[1]],peak],plum,1.7,dash)
+  p.circle(...peak,5,plum,paper)
+  p.indexed('R','m',90,peak[1],plum)
+  fractureMark(p,...end)
+  p.label('Lom',end[0]+14,end[1]+13,ink,'left',24)
 }
 
 function tensileYield(p) {
   tensileAxes(p)
-  const yieldAt = [158, 133]
-  p.line([[94, 133], yieldAt], amber, 2, dash)
-  p.line([[94, 258], yieldAt, [243, 133]], teal, 5)
-  p.curve([243, 133], [[292, 132, 345, 72, 421, 76], [456, 77, 476, 91, 494, 108]], teal, 5)
-  p.circle(...yieldAt, 6, amber, paper)
-  p.label('Rₑ', 79, 133, amber, 'right', 29)
-  p.line([[163, 138], [185, 171], [213, 171]], amber, 2.3)
-  p.label('Meja tečenja', 224, 172, amber, 'left', 30)
-  p.line([[134, 181], [163, 223], [182, 223]], plum, 2.3)
-  p.label('Elastični naklon E', 190, 225, plum, 'left', 29)
+  const upper=[171,128], lower=[199,169], peak=[412,65], end=[500,107]
+  p.line([[105,upper[1]],upper],amber,1.8,dash)
+  p.line([[105,lower[1]],lower],amber,1.8,dash)
+  p.line([[105,264],[158,151]],teal,4.5)
+  p.curve([158,151],[[163,140,168,128,171,128],[181,128,184,169,199,169],
+    [214,169,217,155,228,162],[241,168,263,162,277,154],[323,114,357,65,412,65],[448,65,478,80,500,107]])
+  p.circle(...upper,5,amber,paper)
+  p.circle(...lower,5,amber,paper)
+  p.indexed('R','eH',91,upper[1],amber)
+  p.indexed('R','eL',91,lower[1],amber)
+  peakAndBreak(p,peak,end)
+  p.line([[174,124],[191,99],[221,99]],amber,2)
+  p.label('Zgornja meja',183,85,amber,'left',24)
+  p.line([[204,172],[238,206],[265,206]],amber,2)
+  p.label('Spodnja meja',273,206,amber,'left',25)
 }
 
 function tensileProof(p) {
   tensileAxes(p)
-  p.line([[94, 130], [221, 130]], amber, 2, dash)
-  p.line([[157, 258], [250, 72]], amber, 3, dash)
-  p.line([[94, 258], [155, 136]], teal, 5)
-  p.curve([155, 136], [[157, 132, 172, 132, 221, 130], [273, 124, 352, 74, 427, 74],
-    [456, 74, 478, 87, 497, 103]], teal, 5)
-  p.circle(221, 130, 6, amber, paper)
-  p.label('Rₚ₀,₂', 83, 130, amber, 'right', 29)
-  p.line([[227, 134], [258, 174], [283, 174]], amber, 2.3)
-  p.label('Dogovorna meja', 291, 175, amber, 'left', 28)
-  p.line([[130, 186], [147, 161]], plum, 2.2)
-  p.label('E', 133, 188, plum, 'left', 27)
-  p.line([[183, 206], [201, 227], [228, 227]], amber, 2.2)
-  p.label('Vzporednica z E', 237, 228, amber, 'left', 28)
-  p.line([[157, 255], [157, 269]], amber, 2.5)
-  p.label('0,2 %', 157, 291, amber, 'center', 27)
+  const proof=[223,120], peak=[408,62], end=[490,104], offset=151
+  p.line([[105,proof[1]],proof],amber,1.8,dash)
+  p.line([[offset,264],[252,62]],amber,2.6,dash)
+  p.line([[105,264],[157,160]],teal,4.5)
+  p.curve([157,160],[[170,134,193,128,223,120],[272,107,355,62,408,62],[438,62,474,80,490,104]])
+  p.circle(...proof,5,amber,paper)
+  p.indexed('R','p0,2',91,proof[1],amber)
+  peakAndBreak(p,peak,end)
+  p.line([[230,126],[265,158],[288,158]],amber,2)
+  p.label('Dogovorna meja',296,158,amber,'left',26)
+  p.line([[181,204],[212,224],[238,224]],amber,2)
+  p.label('Vzporednica z E',246,224,amber,'left',24)
+  p.line([[offset,257],[offset,271]],amber,2.3)
+  p.label('0,2 %',offset,292,amber,'center',26)
 }
 
 function tensileBrittle(p) {
   tensileAxes(p)
   const failure = [216, 94]
-  p.line([[94, 94], failure], plum, 2, dash)
-  p.line([failure, [216, 258]], amber, 1.8, dash)
-  p.line([[94, 258], [184, 132]], teal, 5)
+  p.line([[105, 94], failure], plum, 2, dash)
+  p.line([failure, [216, 264]], amber, 1.8, dash)
+  p.line([[105, 264], [184, 132]], teal, 5)
   p.curve([184, 132], [[194, 118, 205, 103, 216, 94]], teal, 5)
-  p.circle(...failure, 6, amber, paper)
-  p.label('Rₘ', 79, 94, plum, 'right', 29)
+  fractureMark(p,...failure)
+  p.indexed('R','m',91,94,plum)
   p.line([[222, 95], [251, 111], [277, 111]], amber, 2.3)
   p.label('Natezna trdnost', 287, 112, amber, 'left', 29)
   p.label('Lom z majhnim raztezkom', 290, 224, ink, 'left', 24)
@@ -196,14 +204,17 @@ function tensileTypes(p) {
     p.axes(x, 259, 'ε', 'σ', x + 153, 66)
     p.label(title, x + 74, 34, ink, 'center', 21)
   }
-  p.line([[41, 259], [75, 151], [85, 167], [115, 167]], teal, 3.3)
-  p.curve([115, 167], [[136, 155, 151, 115, 178, 126]], teal, 3.3)
+  p.line([[41, 259], [75, 151], [85, 175], [115, 175]], teal, 3.3)
+  p.curve([115, 175], [[136, 170, 151, 115, 178, 126]], teal, 3.3)
   p.circle(75, 151, 4.5, teal, paper)
-  p.label('Rₑ', 95, 133, teal)
+  p.circle(85, 175, 4.5, teal, paper)
+  p.indexed('R','eH',112,133,teal,21)
   p.line([[92, 136], [79, 148]], teal, 1.5)
+  p.indexed('R','eL',112,203,teal,21)
+  p.line([[87,179],[88,192]],teal,1.5)
 
   p.line([[224, 259], [259, 149]], plum, 3.3)
-  p.curve([259, 149], [[267, 142, 270, 144, 277, 143], [305, 138, 340, 107, 365, 127]], plum, 3.3)
+  p.curve([259, 149], [[260, 146, 269, 144, 277, 143], [305, 138, 340, 107, 365, 127]], plum, 3.3)
   p.line([[240, 259], [286, 114.4]], amber, 2, dash)
   p.circle(277, 143, 4.5, amber, paper)
   p.label('Rₚ₀,₂', 312, 165, amber)
@@ -256,37 +267,19 @@ function mohrUniaxial(p) {
   p.label('Enoosni nateg', x, 308, muted, 'center', 22)
 }
 
-function loads(p) {
-  const panels = [
-    { x: 65, y: 58, title: 'Stalna', values: [27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27] },
-    { x: 360, y: 58, title: 'Utripna', values: [0, 21, 31, 21, 0, 21, 31, 21, 0, 21, 31] },
-    { x: 65, y: 213, title: 'Izmenična', values: [0, 29, 0, -29, 0, 29, 0, -29, 0, 29, 0] },
-    { x: 360, y: 213, title: 'Naključna', values: [0, 5, -12, 31, 9, -23, 3, 18, 8, -9, 18] },
-  ]
-  for (const { x, y, title, values } of panels) {
-    const zero = y + 56
-    p.label(title, x, y - 19, ink, 'left', 25)
-    p.arrow([x - 12, zero], [x + 211, zero], muted, 1.7, 9)
-    p.arrow([x, zero + 27], [x, y + 8], muted, 1.7, 9)
-    p.label('σ', x - 6, y + 12, muted, 'right', 20)
-    p.label('t', x + 211, zero + 17, muted, 'right', 20)
-    p.line(values.map((value, index) => [x + index * 19, zero - value]), teal, 3.2)
-  }
-}
-
 function fracture(p) {
   p.label('Nateg: žilav lom', 151, 44, ink, 'center', 22)
   p.label('Nateg: krhek lom', 449, 44, ink, 'center', 22)
   p.label('Vzvoj: žilav lom', 151, 189, ink, 'center', 22)
   p.label('Vzvoj: krhek lom', 449, 189, ink, 'center', 22)
 
-  p.polygon([[67, 83], [117, 83], [137, 95], [146, 97], [152, 108], [146, 119], [137, 121],
+  p.polygon([[67, 83], [117, 83], [134, 97], [160, 119], [137, 121],
     [117, 133], [67, 133]], plate, border)
-  p.polygon([[168, 97], [178, 95], [197, 83], [235, 83], [235, 133],
-    [197, 133], [178, 121], [168, 119], [162, 108]], plate, border)
-  p.line([[146, 97], [152, 108], [146, 119]], teal, 3.2)
-  p.line([[168, 97], [162, 108], [168, 119]], teal, 3.2)
-  p.label('Zožen vrat', 151, 154, teal, 'center', 21)
+  p.polygon([[145, 97], [178, 95], [197, 83], [235, 83], [235, 133],
+    [197, 133], [178, 121], [171, 119]], plate, border)
+  p.line([[134, 97], [160, 119]], teal, 3.2)
+  p.line([[145, 97], [171, 119]], teal, 3.2)
+  p.label('Poševni lom pri vratu', 151, 154, teal, 'center', 21)
 
   p.box(366, 83, 169, 50, plate, border)
   p.polygon([[442, 82], [453, 82], [450, 98], [454, 116], [451, 134],
@@ -358,93 +351,6 @@ function fatigueFracture(p) {
   p.arrow([379, y], [416, y], muted, 2.1, 10)
 }
 
-function cycle(p) {
-  p.axes(104, 264, 't', 'σ(t)', 551)
-  const [top, mean, bottom] = [66, 149, 232]
-  for (const [y, name] of [[top, 'σmax'], [mean, 'σₘ'], [bottom, 'σmin']]) {
-    p.line([[104, y], [505, y]], y === mean ? amber : border, 1.8, dash)
-    p.label(name, 93, y, y === mean ? amber : ink, 'right')
-  }
-  const wave = Array.from({ length: 92 }, (_, index) => {
-    const x = 106 + index * 4
-    return [x, mean - 83 * Math.cos((x - 164) * Math.PI / 82)]
-  })
-  p.line(wave, teal, 4)
-  p.measure([493, mean], [493, top], plum)
-  p.label('σₐ', 506, 105, plum)
-  for (const x of [164, 328]) p.line([[x, 276], [x, 301]], muted, 1.3, dash)
-  p.measure([164, 295], [328, 295])
-  p.label('T', 246, 317, amber, 'center')
-}
-
-function wohler(p) {
-  p.axes(88, 257, '', 'σₐ', 551)
-  p.label('N (log)', 551, 301, ink, 'right')
-  p.label('Pri danem R', 525, 53, muted, 'right', 21)
-  const ticks = [[139, '10³'], [222, '10⁴'], [305, '10⁵'], [388, '10⁶'], [471, '10⁷']]
-  for (const [x, label] of ticks) p.tick(x, 257, label)
-  p.line([[88, 202], [388, 202]], plum, 1.8, dash)
-  p.line([[388, 202], [388, 257]], plum, 1.8, dash)
-  p.line([[139, 86], [388, 202], [516, 202]], teal, 4)
-  p.circle(388, 202, 5, plum, paper)
-  p.label('σD', 76, 202, plum, 'right')
-  p.label('Končna življenjska doba', 153, 63, teal, 'left', 21)
-  p.label('Prelom', 397, 174, plum, 'left', 21)
-  p.label('Primer modela z mejo utrujanja', 302, 319, muted, 'center', 21)
-}
-
-function miner(p) {
-  p.label('D = Σ nᵢ/Nᵢ', 68, 51, teal, 'left', 31)
-  p.label('Meja po Minerju', 530, 80, amber, 'right', 22)
-  p.line([[528, 96], [528, 248]], amber, 2, dash)
-  const y = 122
-  const segment = [
-    { share: 0.2, name: 'n₁/N₁', value: '0,20', colour: teal },
-    { share: 0.35, name: 'n₂/N₂', value: '0,35', colour: plum },
-    { share: 0.15, name: 'n₃/N₃', value: '0,15', colour: amber },
-  ]
-  p.box(68, y, 460, 45, plate)
-  let x = 68
-  for (const { share, name, value, colour } of segment) {
-    const length = share * 460
-    p.box(x, y, length, 45, colour)
-    p.label(name, x + length / 2, y + 22, paper, 'center', 22)
-    p.label(value, x + length / 2, y + 69, colour, 'center', 24)
-    x += length
-  }
-  p.measure([68, 227], [x, 227], teal)
-  p.label('D = 0,70', (68 + x) / 2, 265, teal, 'center', 26)
-  p.label('1', 528, 268, amber, 'center', 24)
-  p.label('Vsak odsek prištejemo k skupni poškodbi.', 300, 311, muted, 'center', 21)
-}
-
-function smith(p) {
-  const x = 110
-  const y = 224
-  const yieldAt = [467, 61]
-  const max = [[x, 141], [366, 61], yieldAt]
-  const min = [[x, 307], [366, 153], yieldAt]
-  p.polygon([...max, ...min.toReversed()], pale)
-  p.arrow([x, y], [546, y])
-  p.arrow([x, 318], [x, 35])
-  p.label('σₘ', 546, 252, ink, 'right')
-  p.label('σmax, σmin', 124, 32)
-  p.line([[x, y], yieldAt], muted, 2.4, dash)
-  p.line([yieldAt, [467, y]], amber, 1.8, dash)
-  p.line(max, teal, 4)
-  p.line(min, teal, 4)
-  p.circle(...yieldAt, 5, amber, paper)
-  p.label('Rₑ', 98, 61, amber, 'right')
-  p.line([[x, 61], [366, 61]], amber, 1.5, dash)
-  p.label('+σD', 99, 141, teal, 'right', 22)
-  p.label('−σD', 99, 307, teal, 'right', 22)
-  p.label('σmax', 283, 112, teal)
-  p.label('σmin', 273, 250, teal)
-  p.label('σ = σₘ', 188, 159, muted, 'center', 20)
-  p.tick(467, y, 'Rₑ')
-  p.label('Dovoljeni cikel ostane med mejama.', 332, 310, muted, 'center', 21)
-}
-
 function haigh(p) {
   p.polygon([[96, 95], [478, 263], [96, 263]], pale)
   p.axes(96, 263, 'σₘ', 'σₐ', 547)
@@ -482,13 +388,13 @@ function mkj(p) {
 }
 
 function strengthDensities() {
-  const [x, y, mean] = [104, 258, 331]
-  const quantile = 1.28155
-  const wide = 80
-  const narrow = 43
+  const [x, y, mean] = [95, 258, 331]
+  const quantile = 1.95996
+  const wide = 66
+  const narrow = 39
   const density = (value, deviation) => {
     const distance = (value - mean) / deviation
-    return y - 160 * (43 / deviation) * Math.exp(-distance * distance / 2)
+    return y - 160 * (narrow / deviation) * Math.exp(-distance * distance / 2)
   }
   const points = (end, deviation) => Array.from({ length: Math.ceil((end - x) / 3) + 1 }, (_, index) => {
     const value = Math.min(end, x + index * 3)
@@ -516,7 +422,7 @@ function scatter(p) {
   p.label('xₚ,₂', widerCutoff, 286, amber, 'center', 26)
   p.label('xₚ,₁', narrowerCutoff, 286, teal, 'center', 26)
   p.label('μ', mean, 286, muted, 'center', 25)
-  p.label('V vsakem repu je spodnjih 10 %', 300, 319, muted, 'center', 23)
+  p.label('V vsakem levem repu je 2,5 %', 300, 319, muted, 'center', 23)
 }
 
 function scatterSingle(p, isWide) {
@@ -531,33 +437,11 @@ function scatterSingle(p, isWide) {
   p.line(points(530, deviation), colour, 5)
   p.circle(xp, density(xp, deviation), 5, colour, paper)
   p.label(isWide ? 'Večji raztros' : 'Manjši raztros', mean, 60, colour, 'center', 30)
-  p.label('Spodnjih 10 %', 121, 115, colour, 'left', 27)
+  p.label('Spodnjih 2,5 %', 121, 115, colour, 'left', 27)
   p.arrow([182, 134], [xp - 15, 248], colour, 2.2, 10)
   p.label('xₚ', xp, 286, colour, 'center', 31)
   p.label('μ', mean, 286, muted, 'center', 31)
   p.label('Natezna trdnost Rₘ [MPa]', 551, 321, ink, 'right', 24)
-}
-
-function notch(p) {
-  const metal = [[85, 114], [242, 114], [255, 120], [267, 142], [278, 156], [288, 161], [300, 163],
-    [312, 161], [322, 156], [333, 142], [345, 120], [358, 114], [515, 114], [515, 226], [85, 226]]
-  p.polygon(metal, plate)
-  p.line([[242, 114], [85, 114], [85, 226], [515, 226], [515, 114], [358, 114]], border, 2.4)
-  p.curve([242, 114], [
-    [269, 114, 264, 163, 300, 163],
-    [336, 163, 331, 114, 358, 114],
-  ], teal, 4)
-  p.line([[300, 163], [300, 226]], amber, 1.8, dash)
-  p.arrow([85, 178], [30, 178], ink, 3)
-  p.arrow([515, 178], [570, 178], ink, 3)
-  p.label('F', 32, 152)
-  p.label('F', 570, 152, ink, 'right')
-  p.label('σlok', 300, 64, amber, 'center')
-  p.line([[300, 83], [300, 157]], amber, 2)
-  p.circle(300, 163, 5, amber, paper)
-  p.line([[300, 226], [300, 255]], amber, 1.5, dash)
-  p.label('σnom = F/A', 300, 277, muted, 'center', 23)
-  p.label('A je neto prerez', 300, 309, muted, 'center', 21)
 }
 
 function weld(p) {
@@ -664,12 +548,31 @@ function beam(p) {
   p.label('σ', 511, 165)
 }
 
+function eccentricLoad(p) {
+  p.box(73,116,29,116,muted)
+  for (let y=124;y<230;y+=14) p.line([[61,y+8],[73,y]],ink,1.4)
+  p.box(102,169,335,41,plate,border)
+  p.box(421,95,16,74,plate,border)
+  p.circle(431,108,5,paper,ink)
+  p.line([[98,189],[544,189]],muted,1.7,dash)
+  p.arrow([437,108],[550,108],amber,3.8,13)
+  p.label('Vlečna sila F',553,79,amber,'right',26)
+  p.measure([481,113],[481,186],amber)
+  p.label('Odmik e',493,145,amber,'left',24)
+  p.line([[153,143],[153,239]],teal,2.4,dash)
+  p.label('Izbrani prerez',153,265,teal,'center',25)
+  p.line([[365,195],[360,235],[332,235]],muted,1.6)
+  p.label('Sredinska os',325,237,muted,'right',23)
+  p.label('Moment v prerezu  M = F · e',300,311,ink,'center',26)
+}
+
 const diagrams = {
   tensile, 'test-piece': testPiece, 'tensile-yield': tensileYield, 'tensile-proof': tensileProof,
   'tensile-brittle': tensileBrittle, 'tensile-types': tensileTypes, mohr, 'mohr-uniaxial': mohrUniaxial,
-  cycle, loads, fracture, 'fatigue-fracture': fatigueFracture, wohler, miner, smith, haigh, mkj, scatter,
-  'scatter-wide': p => scatterSingle(p, true), 'scatter-narrow': p => scatterSingle(p, false), notch, weld,
+  fracture, 'fatigue-fracture': fatigueFracture, haigh, mkj, scatter,
+  'scatter-wide': p => scatterSingle(p, true), 'scatter-narrow': p => scatterSingle(p, false), weld,
   console: consoleDiagram, solder, adhesive, bolt, beam,
+  'eccentric-load': eccentricLoad, ...dynamicsDiagrams,
 }
 
 export function drawTheoryDiagram(canvas) {

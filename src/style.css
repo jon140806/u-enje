@@ -160,6 +160,16 @@ fieldset { padding: 0; margin: 0; border: 0; min-width: 0 }
 .flash-rating .actions { margin: 0 }
 .flash-footer { justify-content: space-between; color: var(--muted); margin-top: .45rem; font-size: .91rem }
 .lecture-intro { margin: .4rem 0 1rem; font-size: 1.075rem; line-height: 1.65 }
+.lecture-example { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); align-items: center; gap: clamp(.8rem,3vw,2rem); background: white; border: 1px solid var(--line); border-radius: 9px; padding: clamp(.8rem,2.4vw,1.45rem); margin: .45rem 0 1.1rem }
+.lecture-example figure { margin: 0; min-width: 0 }
+.lecture-example img { display: block; width: 100%; height: auto; aspect-ratio: 3/2; object-fit: cover; border-radius: 6px }
+.lecture-example figcaption { margin-top: .25rem; font-size: .79rem; color: var(--muted) }
+.lecture-example .context { margin: .15rem 0 .35rem }
+.lecture-example h2 { font: 600 clamp(1.3rem,2.65vw,2rem)/1.13 "IBM Plex Sans",system-ui,sans-serif; letter-spacing: -.025em }
+.lecture-example p { line-height: 1.55 }
+@media (max-width: 620px) {
+  .lecture-example { grid-template-columns: minmax(0,1fr) }
+}
 .lecture-jumps { display: flex; flex-wrap: wrap; gap: .45rem .65rem; margin-bottom: 1.2rem }
 .lecture-jumps button { border: 1px solid #bac9e1; background: white; padding: .38rem .63rem; border-radius: 5px; font-size: .87rem; text-align: left; color: var(--green); font-weight: 600 }
 .lecture-jumps button:hover { background: var(--mint) }
@@ -192,9 +202,8 @@ fieldset { padding: 0; margin: 0; border: 0; min-width: 0 }
 .pdf-scroll { overflow: auto; max-width: 100% }
 .pdf-scroll canvas { max-width: 100%; height: auto }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow: auto }
-.katex { display: inline-block; max-width: 100%; overflow-x: auto; overflow-y: hidden; vertical-align: -.12em; padding-block: .07em }
 .math-line { min-width: 0; overflow-x: auto; padding: .3rem 0 }
-.math-line .katex { max-width: none; overflow: visible; font-size: 1.26em }
+.math-line .katex { font-size: 1.26em }
 .math-line .katex-display { text-align: left; margin: 0 }
 .math-line .katex-display > .katex { text-align: left }
 .math-prose { display: block; padding-block: .16rem }

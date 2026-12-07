@@ -31,6 +31,7 @@ let exerciseKind = ''
 let prepMode = false
 const assessmentBySubject = Object.create(null)
 let route
+let lectureImageUrl
 const day = () => localDay()
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c])
 const math = (formula, displayMode=false) => katex.renderToString(formula, {displayMode, throwOnError:false, trust:false})
@@ -102,6 +103,10 @@ function selectSubject(id) {
   location.hash = `${id}/${assessment}/danes`
 }
 function render() {
+  if (lectureImageUrl) {
+    URL.revokeObjectURL(lectureImageUrl)
+    lectureImageUrl=undefined
+  }
   route = getRoute()
   const selected = assessment()
   const list = state.assessments.filter(a => a.subjectId === route.subject)
@@ -220,9 +225,15 @@ function lecturePanel(frame,i) {
   </section>`
 }
 function lectureBody(topic) {
-  const {intro,source,frames}=topic.lecture
+  const {intro,source,frames,example}=topic.lecture
+  const photo=example && pack()?.assets?.find(asset=>asset.name===example.asset)?.blob
+  if (photo instanceof Blob) lectureImageUrl=URL.createObjectURL(photo)
   return `<div class="lecture-body">
-    <p class="lecture-intro">${rich(intro)}</p>
+    ${example ? `<section class="lecture-example" aria-label="Primer iz prakse">
+      ${lectureImageUrl?`<figure><img src="${esc(lectureImageUrl)}" width="1536" height="1024" alt="${esc(example.alt)}">
+      <figcaption>Ilustrativna slika</figcaption></figure>`:''}
+      <div><p class="context">Primer iz prakse</p><h2>${esc(example.title)}</h2><p>${rich(example.text)}</p></div>
+    </section>` : `<p class="lecture-intro">${rich(intro)}</p>`}
     <nav class="lecture-jumps" aria-label="Razlage v predavanju">${frames.map((frame,i)=>
       button(`<span>${i+1}</span> ${esc(frame.title)}`,'lecture-jump',attr('id',frame.id))).join('')}</nav>
     ${frames.map(lecturePanel).join('')}
