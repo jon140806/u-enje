@@ -1,5 +1,6 @@
 # Navodila za lokalno učno aplikacijo
-To je paket razvojnih navodil, ne že zgrajena aplikacija.
+
+Uporabnik pošlje gradivo v pogovoru ali ga da v delovno mapo. Izvajalec pripravi snov, naloge, kartice in načrt ter jih priključi lokalni Učnici. Ob odprtju je ocenjevanje pripravljeno. Navodila za zagon so v korenskem README.
 
 ## Začni v VS Code
 1. Razširi ZIP. Mapo `navodila` odpri v VS Code ali jo daj v koren praznega projekta.
@@ -8,6 +9,6 @@ To je paket razvojnih navodil, ne že zgrajena aplikacija.
 
 ## Ko je aplikacija izdelana
 - **Windows:** namesti različico Node.js, navedeno v projektu. Kloniraj repo ali uporabi GitHub **Code → Download ZIP**. Odpri koren projekta v VS Code, v terminalu zaženi `npm ci` in nato `npm run dev`. Odpri naslov, ki ga izpiše terminal. Razvojni naslov in objavljena različica imata ločeno shrambo.
-- **Telefon:** odpri objavljen naslov GitHub Pages prek HTTPS in dodaj aplikacijo na domači zaslon. Pred prvo uporabo brez interneta počakaj na potrditev »Pripravljeno za uporabo brez povezave«. Na Androidu uporabi Chrome; na iPhonu Safari in »Dodaj na začetni zaslon«. Repo ali ZIP sam po sebi ni zagonski naslov za telefon.
-- **Posodobitve:** objava v glavno vejo sproži nov build. Ko telefon odpre aplikacijo z internetom, ta zazna pripravljeno verzijo in ponudi osvežitev po koncu naloge. Ne posodablja se med delom in ne more dobiti popravka brez povezave.
-- **Prenos napredka:** izvoz ↔ uvoz zasebne varnostne kopije. Objavljanje kode na GitHubu ne sinhronizira gradiv ali napredka.
+- **Telefon:** javna statična aplikacija vsebuje programsko ogrodje. Dostava zasebnega učnega paketa na drugo napravo je ločena naloga.
+- **Posodobitve:** push v glavno vejo sproži preizkuse. Objava na Pages je ročna iz čistega repozitorija. Aplikacija uporabniku ponudi osvežitev, ko je nova različica pripravljena.
+- **Prenos napredka:** uporabi možnost **Varnostna kopija** v nogi aplikacije. Kopija prenaša napredek, osnutke in ponovitve kartic.

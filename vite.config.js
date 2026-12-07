@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import { readFile, writeFile } from 'node:fs/promises'
-import { basename, isAbsolute, join, relative, resolve } from 'node:path'
+import { lstat, readFile, writeFile } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, normalizePath } from 'vite'
 import { isPublicFile, listFiles } from './scripts/publication.mjs'
@@ -27,6 +27,59 @@ for (const directory of pdfDirectories) {
 function isAppSource(path) {
   const projectPath = relative(root, path).replaceAll('\\', '/')
   return /^(src|node_modules)\//.test(projectPath) || projectPath === 'index.html'
+}
+
+function preparedContent(base) {
+  const catalogue = resolve(root, process.env.UCNICA_LOCAL_CATALOG || 'local/prepared.json')
+  const prefix = base + '__ucnica/'
+  const packPath = 'packs/'
+  const localAddress = /^(127\.0\.0\.1|::ffff:127\.0\.0\.1|::1)$/
+  const localHost = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i
+  const segment = /^[a-z0-9][a-z0-9-]{0,80}$/i
+  const zip = /^[a-z0-9][a-z0-9._-]{0,120}\.zip$/i
+  const mount = server => {
+    server.middlewares.use(async (request, response, next) => {
+      const path = new URL(request.url, 'http://localhost').pathname
+      if (!path.startsWith(prefix)) return next()
+      response.setHeader('Cache-Control', 'no-store')
+      response.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
+      response.setHeader('X-Content-Type-Options', 'nosniff')
+      const reply = (status, type, body) => {
+        response.statusCode = status
+        response.setHeader('Content-Type', type)
+        response.end(body)
+      }
+      if (request.method !== 'GET' || !localAddress.test(request.socket.remoteAddress) ||
+          !localHost.test(request.headers.host ?? '') ||
+          ![undefined, 'none', 'same-origin'].includes(request.headers['sec-fetch-site'])) {
+        return reply(403, 'text/plain', 'Dostop je omejen na lokalno Učnico.')
+      }
+      const endpoint = path.slice(prefix.length)
+      try {
+        let text
+        try { text = await readFile(catalogue, 'utf8') }
+        catch (error) { if (error.code !== 'ENOENT') throw error }
+        const entries = text ? JSON.parse(text.replace(/^\uFEFF/, '')).packs : []
+        if (!Array.isArray(entries) || entries.length > 100) throw Error('Neveljaven katalog.')
+        const packs = await Promise.all(entries.map(async entry => {
+          const { id, subjectId, assessmentId, name, file } = entry
+          if (![id, subjectId, assessmentId].every(value=>typeof value==='string' && segment.test(value)) ||
+              typeof name !== 'string' || name.trim().length === 0 || name.length > 150 ||
+              typeof file !== 'string' || !zip.test(file)) throw Error('Neveljaven zapis v katalogu.')
+          const info = await lstat(join(dirname(catalogue), file))
+          if (!info.isFile() || info.size > 100 * 1024 ** 2) throw Error('Neveljavna datoteka paketa.')
+          return {id,subjectId,assessmentId,name,file,revision:info.mtimeMs + ':' + info.size}
+        }))
+        if (endpoint === 'catalog.json') return reply(200, 'application/json; charset=utf-8', JSON.stringify({ packs }))
+        const pack = packs.find(item => endpoint === packPath + item.file)
+        if (pack) return reply(200, 'application/zip', await readFile(join(dirname(catalogue), pack.file)))
+        return reply(404, 'text/plain', 'Paketa ni.')
+      } catch {
+        return reply(500, 'text/plain', 'Lokalni katalog učnih paketov ni na voljo.')
+      }
+    })
+  }
+  return { name:'prepared-content', configureServer:mount, configurePreviewServer:mount }
 }
 
 function localAssets(base) {
@@ -96,7 +149,7 @@ export default defineConfig(() => {
   return {
     base,
     define: { __APP_VERSION__: JSON.stringify(version) },
-    plugins: [localAssets(base)],
+    plugins: [preparedContent(base), localAssets(base)],
     server: {
       fs: {
         deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**',

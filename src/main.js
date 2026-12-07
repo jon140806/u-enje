@@ -1,45 +1,46 @@
-﻿
+
 import '@fontsource/ibm-plex-sans/400.css'
 import '@fontsource/ibm-plex-sans/600.css'
 import '@fontsource/barlow-condensed/600.css'
 import 'katex/dist/katex.min.css'
 import './style.css'
 import katex from 'katex'
-import { defaultState, loadState, saveState, readImport, makeBackup, mergeBackup, renderPdf } from './data'
+import { defaultState, loadState, saveState, readImport, makeBackup, mergeBackup } from './data'
 import { appVersion, setupPwa } from './pwa'
-import { demo } from './demo'
 import { addDays, grade, localDay, progress, studyPlan } from './learning'
-import { scopeEvidence } from './scope'
+import { drawTheoryDiagram } from './diagrams'
 
 const app = document.querySelector('#app')
-const sections = {snov:'Snov',naloge:'Naloge',kartice:'Kartice',napredek:'Napredek',gradiva:'Gradiva'}
-const categories = ['pravila/obseg','teorija','vaje','stari kolokvij/izpit','rešitve','mešano','nejasno']
+const sections = {snov:'Snov',naloge:'Naloge',kartice:'Kartice'}
 let state = defaultState()
 let pending = Promise.resolve()
 let notice = ''
-let keepNotice = false
 let offline = 'Preverjam stanje povezave'
 let update
-let preview
-let materialId
-let page = 1
+let backupPreview
 let cardId
 let revealed = false
 let manualCards = false
+let cardMode = 'mixed'
+let lastRequestedCard
 let simulation = false
 let simulationResults
 let simulationQueue = []
 let exerciseFilter = ''
 let exerciseKind = ''
 let prepMode = false
-let assessmentBySubject = { 'strojni-elementi':'prvi-kolokvij' }
+const assessmentBySubject = Object.create(null)
 let route
 const day = () => localDay()
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c])
-const rich = value => esc(value).replace(/\$([^$\n]+)\$/g, (_,formula) => {
-  const decoded = formula.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&').replaceAll('&#39;', "'").replaceAll('&quot;', '"')
-  return katex.renderToString(decoded, {throwOnError:false, trust:false})
-}).replaceAll('\n', '<br>')
+const math = (formula, displayMode=false) => katex.renderToString(formula, {displayMode, throwOnError:false, trust:false})
+const rich = value => String(value ?? '').split(/(\$[^$\n]+\$)/g).map((part,i)=>
+  i%2 ? math(part.slice(1,-1)) : esc(part).replaceAll('\n','<br>')).join('')
+const formulaBlock = value => String(value).split(/(\$[^$\n]+\$)/g).map((part,i)=>{
+  if (!part.trim()) return ''
+  return i%2 ? `<div class="math-line">${math(part.slice(1,-1),true)}</div>` :
+    `<span class="math-prose">${esc(part.trim())}</span>`
+}).join('')
 const fmt = value => value ? new Date(value + 'T12:00:00').toLocaleDateString('sl-SI', {day:'numeric', month:'short'}) : ''
 const formText = (name, label, value='', props='') => `<label>${label}<input name="${name}" value="${esc(value)}" ${props}></label>`
 const button = (label, action, attrs='', style='') => `<button type="button" class="${style}" data-action="${action}" ${attrs}>${label}</button>`
@@ -55,8 +56,7 @@ const scoped = record => record.subjectId === route.subject && record.assessment
 const inScope = key => state[key].filter(scoped)
 const assessment = () => state.assessments.find(item => item.id === route.assessment && item.subjectId === route.subject)
 const subject = () => state.subjects.find(item => item.id === route.subject)
-const pack = () => route.assessment === 'demo' && route.subject === demo.subjectId ? demo :
-  inScope('packs').find(item=>!item.id.endsWith('/outline')) ?? inScope('packs')[0]
+const pack = () => inScope('packs').find(item=>item.preparedId) ?? inScope('packs').find(item=>!item.id.endsWith('/outline'))
 const topicList = () => pack()?.topics ?? []
 const exerciseList = () => pack()?.exercises ?? []
 const topicName = id => topicList().find(topic => topic.id === id)?.title ?? ''
@@ -91,8 +91,9 @@ function getRoute() {
   const [subjectId, assessmentId, tab, id] = splitRoute()
   const subject = state.subjects.some(s => s.id === subjectId) ? subjectId : state.subjects[0].id
   const allowed = state.assessments.filter(a => a.subjectId === subject)
-  const assessment = allowed.some(a => a.id === assessmentId) || (subject === 'strojni-elementi' && assessmentId === 'demo')
-    ? assessmentId : assessmentBySubject[subject] ?? allowed[0]?.id ?? 'brez'
+  const last = assessmentBySubject[subject]
+  const assessment = allowed.some(a => a.id === assessmentId) ? assessmentId :
+    allowed.find(a=>a.id===last)?.id ?? allowed.find(a=>a.id==='prvi-kolokvij')?.id ?? allowed[0]?.id ?? 'brez'
   assessmentBySubject[subject] = assessment
   return {subject, assessment, tab: (Object.hasOwn(sections,tab) || tab === 'danes') ? tab : 'danes', id}
 }
@@ -104,31 +105,35 @@ function render() {
   route = getRoute()
   const selected = assessment()
   const list = state.assessments.filter(a => a.subjectId === route.subject)
-  if (route.subject === 'strojni-elementi') list.push({id:'demo',name:'Demo'})
   const selectedPack = pack()
   const header = `<header class="mast"><div class="frame bar"><a class="brand" href="${url('danes')}" aria-label="Učnica, danes"><span class="mark" aria-hidden="true">⌑</span> Učnica</a>
     <div class="subjects" aria-label="Predmeti">${state.subjects.map(s => button(esc(s.name),'subject',`${attr('id',s.id)} aria-pressed="${s.id === route.subject}"`)).join('')}${button('<span aria-hidden="true">＋</span>','new-subject','aria-label="Dodaj predmet"','plus')}</div>
     <label class="subject-mobile">Predmet<select id="mobile-subject">${state.subjects.map(s => `<option value="${esc(s.id)}" ${s.id===route.subject?'selected':''}>${esc(s.name)}</option>`).join('')}<option value="+">＋ Dodaj predmet</option></select></label>
     <span class="connection"><i></i><span id="offline">${esc(offline)}</span></span></div></header>`
   const nav = `<div class="workspace"><div class="frame workspace-inner"><a class="today ${route.tab==='danes'?'active':''}" href="${url('danes')}" ${route.tab==='danes'?'aria-current="page"':''}>Danes</a><div class="tabs" aria-label="Oddelek predmeta">${Object.entries(sections).map(([id,title]) => `<a href="${url(id)}" ${route.tab===id?'class="active" aria-current="page"':''}>${title}</a>`).join('')}</div>
-    <div class="assessments"><label class="sr" for="assessment">Ocenjevanje</label><select id="assessment">${!list.length?'<option value="brez">Izberi ocenjevanje</option>':''}${list.map(a => `<option value="${esc(a.id)}" ${a.id===route.assessment?'selected':''}>${esc(a.name)}</option>`).join('')}<option value="+">＋ Dodaj ocenjevanje</option></select></div></div></div>`
-  const screens = {danes: todayScreen, snov: topicsScreen, naloge: exercisesScreen, kartice: cardsScreen, napredek: progressScreen, gradiva: materialsScreen}
+    <div class="assessments" aria-label="Ocenjevanja">${list.map(a => button(esc(a.name),'select-assessment',
+      `${attr('id',a.id)} aria-pressed="${a.id===route.assessment}"`)).join('')}${button('<span aria-hidden="true">＋</span>','new-assessment','aria-label="Dodaj ocenjevanje"','plus')}</div></div></div>`
+  const screens = {danes: todayScreen, snov: topicsScreen, naloge: exercisesScreen, kartice: cardsScreen}
   app.innerHTML = `<a class="skip" href="#content">Preskoči na vsebino</a>${header}${nav}<main class="frame" id="content" tabindex="-1">
     <div id="notice" role="status" ${notice?'':'hidden'}>${esc(notice)}</div>
     <div id="update" ${update?'':'hidden'}>Na voljo je nova različica. ${button('Posodobi','update')}</div>
+    ${progressOverview(selectedPack)}
     ${screens[route.tab](selected, selectedPack)}
-  </main><footer class="frame footer"><span>Podatki so shranjeni v tem brskalniku.</span><span>Različica ${esc(appVersion)} · ${link('Varnostna kopija','gradiva')}</span></footer>
+  </main><footer class="frame footer"><span>Podatki so shranjeni v tem brskalniku.</span><span>Različica ${esc(appVersion)} · ${button('Varnostna kopija','backup-dialog','','text-button')}</span></footer>
   <dialog id="dialog" aria-labelledby="dialog-title"></dialog>`
+  drawFigures()
+}
+function drawFigures() {
   for (const canvas of document.querySelectorAll('canvas[data-sketch]')) sketch(canvas)
-  const usage=document.querySelector('#storage-usage')
-  if (usage && navigator.storage?.estimate) {
-    navigator.storage.estimate().then(({usage:bytes})=>{
-      if (usage.isConnected && Number.isFinite(bytes)) usage.textContent='Shramba tega spletnega naslova · '+(bytes/1024/1024).toFixed(1)+' MB'
-    }).catch(()=>{})
-  }
+  for (const canvas of document.querySelectorAll('canvas[data-diagram]')) drawTheoryDiagram(canvas)
+  syncMathFocus()
+  document.fonts.ready.then(syncMathFocus)
+}
+function syncMathFocus() {
+  for (const line of document.querySelectorAll('.math-line')) line.tabIndex=line.scrollWidth>line.clientWidth ? 0 : -1
 }
 function headline(title, label='') {
-  return `<header class="page-title"><div class="context">${esc(subject().name)}${assessment() ? ' / ' + esc(assessment().name) : route.assessment === 'demo' ? ' / Demo' : ''}</div><h1>${title}</h1>${label ? `<p>${label}</p>`:''}</header>`
+  return `<header class="page-title"><div class="context">${esc(subject().name)}${assessment() ? ' / ' + esc(assessment().name) : ''}</div><h1>${title}</h1>${label ? `<p>${label}</p>`:''}</header>`
 }
 function todayScreen(selected, selectedPack) {
   const hasContent = Boolean(selectedPack?.topics.length)
@@ -148,17 +153,16 @@ function todayScreen(selected, selectedPack) {
   const start = saved?.start ?? day()
   const plan = studyPlan(topicList().filter(item => !item.optional && !item.provisional),exerciseList(),start,config.date,config.minutes ?? 35)
   const next = plan.rows.find(row => !(saved?.done ?? []).includes(row.day))
-  const other = state.assessments.filter(a => a.id !== 'demo' && a.id!==route.assessment).flatMap(a => {
+  const other = state.assessments.filter(a => a.id!==route.assessment).flatMap(a => {
     const p = state.plans.find(item => item.subjectId===a.subjectId && item.assessmentId===a.id)
     if (!p || p.start > day() || p.done?.includes(day()) || !studyPlan([],[],p.start,a.date,a.minutes??35).rows.some(row=>row.day===day())) return []
     return [{...a,subject:state.subjects.find(s => s.id===a.subjectId)?.name}]
   })
-  const title = selected?.name ?? (route.assessment === 'demo' ? 'Poskusi Demo' : 'Začni s predmetom')
+  const title = selected?.name ?? 'Začni s predmetom'
   return `<section class="hero"><div class="hero-copy"><div class="context">${esc(subject().name)}</div><h1>${esc(title)}</h1>
-   <p>${hasContent ? `${esc(goal.title)}. Začni s kratko razlago, nato reši en korak.` : 'Uvozi učni paket ali dodaj gradiva za ocenjevanje.'}</p>
-   <div class="actions">${hasContent ? link('Začni učenje','snov',goal.id,'primary') : link('Odpri gradiva','gradiva','','primary')}${!hasContent && route.subject==='strojni-elementi' ? '<a href="#strojni-elementi/demo/danes" class="hero-secondary">Preizkusi Demo</a>':''}</div>
+   <p>${hasContent ? `${esc(goal.title)}. Začni s kratko razlago, nato reši en korak.` : 'Vsebina za to ocenjevanje je še v pripravi.'}</p>
+   ${hasContent ? `<div class="actions">${link('Začni učenje','snov',goal.id,'primary')}</div>` : ''}
    </div><div class="hero-figure"><canvas data-sketch="hero" width="460" height="270" role="img" aria-label="Natezna palica z dvema nasprotnima silama in označenim prečnim prerezom"></canvas></div></section>
-   ${selectedPack?.note && selectedPack.id !== 'demo' ? `<details class="scope-note"><summary>${selectedPack.status==='draft'&&!selected?.scopeConfirmed?'Obseg za potrditev':'Obseg gradiva'}</summary><p>${rich(selectedPack.note)}</p>${selectedPack.status==='draft'&&!selected?.scopeConfirmed?button('Potrdi prikazani obseg','confirm-scope','','outline'):''}</details>`:''}
    <section class="agenda"><div><h2>Načrt učenja</h2>${selected ? button('Nastavi datum in čas','settings','','outline') : button('Dodaj ocenjevanje','new-assessment','','outline')}</div>
    ${hasContent ? `<p>${config.minutes ?? 35} minut na dan${config.date ? ' · Kolokvij ' + fmt(config.date) : ''}</p>
     ${other.length ? `<p>Danes še ${other.map(a=>`<a href="#${esc(a.subjectId)}/${esc(a.id)}/danes">${esc(a.subject)} (${a.minutes ?? 35} min)</a>`).join(', ')}.</p>`:''}
@@ -167,27 +171,94 @@ function todayScreen(selected, selectedPack) {
     <ol class="schedule">${plan.rows.map((row,i) => {
       const completed = saved?.done?.includes(row.day)
       return `<li class="${next?.day===row.day?'current':''}"><div><strong>${fmt(row.day)}</strong><small>${completed?'Opravljeno':row.final?'Ponovitev':'Dan ' + (i+1)}</small></div><div><strong>${row.final?'Poskusni preizkus':esc(row.focus.map(topicName).join(' · ') || 'Priklic snovi')}</strong><small>${row.blocks.map(b=>`${b.text} ${b.minutes} min`).join(' · ')}</small>${row.exercise&&!row.final?link('Odpri nalogo','naloge',row.exercise):''}${row.final?button('Zaženi preizkus','simulate','','text-button'):''}</div>${next?.day===row.day ? button('Opravljeno','done',attr('day',row.day),'outline'):''}</li>`
-    }).join('')}</ol>${saved?.log?.length ? `<details><summary>Dnevi, ko si zaključil sklop</summary><p>${saved.log.map(fmt).join(', ')}</p></details>`:''}` : '<p>Po uvozu pripravljenega paketa se tukaj prikažejo teme in razpored.</p>'}
-   </section>`
-}
-function topicsScreen(_, selectedPack) {
-  if (!selectedPack?.topics.length) return headline('Snov') + empty('Začni z gradivi','Uvozi učni paket ali potrdi, katere strani bodo del ocenjevanja.',link('Odpri gradiva','gradiva','','primary'))
-  const topic = topicList().find(t => t.id === route.id)
-  if (!topic) return headline('Snov') + `<div class="list">${topicList().map(t => `<a class="list-row" href="${url('snov',t.id)}"><div><strong>${esc(t.title)}</strong><small>${esc(t.source)}</small></div><span class="tag">${esc(t.priority === 'visok' ? 'Visok poudarek' : t.priority === 'srednji' ? 'Srednji poudarek' : 'Odpri temo')}</span></a>`).join('')}</div>`
-  const related = exerciseList().find(e => e.topic===topic.id && e.origin==='primer') ?? exerciseList().find(e => e.topic===topic.id)
-  const seen = inScope('events').some(e => e.type==='view' && e.topic===topic.id)
-  if (!seen) { record('view',{topic:topic.id}); persist() }
-  return `${headline(esc(topic.title))}<div class="lesson"><article class="panel reading">
-    <p class="lead">${rich(topic.summary)}</p>
-    ${topic.diagram ? `<canvas class="lesson-sketch" width="460" height="245" data-sketch="${esc(topic.diagram)}" role="img" aria-label="${topic.diagram==='weld'?'Zvarjeni plošči, smer sile in učinkovito grlo zvara':'Graf sile in pomika z označenim naklonom'}"></canvas>`:''}
-    <details><summary>Pokaži zakaj</summary><p>${rich(topic.why)}</p></details>
-    <details><summary>Kako prepoznam nalogo?</summary><p>${rich(topic.recognize)}</p></details>
-    <p class="source">${esc(topic.source)}</p>${topic.evidence ? `<p class="source">${esc(topic.evidence)}</p>`:''}
-    ${related ? link('Reši prvi korak','naloge',related.id,'primary') : ''}
-    </article><aside class="panel clarity"><h2>Kako jasno je?</h2>${['Ni jasno','Delno','Jasno'].map(s=>button(s,'clarity',`${attr('value',s)} ${attr('topic',topic.id)}`,'outline')).join('')}</aside></div>
-    ${selectedPack.links?.length ? `<details class="panel supplements"><summary>Dodatni javni viri</summary><ul>${selectedPack.links.filter(item=>item.url.startsWith('https://')).map(item=>`<li><a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${esc(item.title)}</a><p>${esc(item.detail)}</p></li>`).join('')}</ul></details>`:''}`
+    }).join('')}</ol>${saved?.log?.length ? `<p class="source">Zaključeni sklopi · ${saved.log.map(fmt).join(', ')}</p>`:''}` : '<p>Razpored bo na voljo skupaj z učno vsebino.</p>'}
+   </section>
+   ${selectedPack?.note ? `<section class="scope-note"><h2>Obseg ocenjevanja</h2><p>${rich(selectedPack.note)}</p>
+   ${selectedPack.status==='draft'&&!selected?.scopeConfirmed?button('Potrdi prikazani obseg','confirm-scope','','outline'):''}</section>`:''}
+   ${selectedPack?.links?.length ? `<section class="scope-note"><h2>Dodatni javni viri</h2><ul>${selectedPack.links.filter(item=>item.url.startsWith('https://')).map(item=>`<li><a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${esc(item.title)}</a></li>`).join('')}</ul></section>`:''}`
 }
 
+function theoryFigure(diagram) {
+  return `<figure class="theory-figure">
+    <canvas width="600" height="340" data-diagram="${esc(diagram.kind)}" role="img" aria-label="${esc(diagram.caption)}"></canvas>
+    <figcaption>${rich(diagram.caption)}</figcaption>
+  </figure>`
+}
+function lectureIndex(topics,current) {
+  const groups=new Map()
+  for (const topic of topics) {
+    const group=topic.lecture?.group ?? (topic.optional?'Izbirno':'Poglavja')
+    if (!groups.has(group)) groups.set(group,[])
+    groups.get(group).push(topic)
+  }
+  return `<nav class="theory-index" tabindex="-1" aria-label="Kazalo predavanj"><h2>Kazalo predavanj</h2>
+    ${[...groups].map(([group,items])=>`<div class="lecture-group"><h3>${esc(group)}</h3><ul>${items.map(item=>
+      `<li><a href="${url('snov',item.id)}" ${item===current?'aria-current="page"':''}>${esc(item.title)}</a></li>`).join('')}</ul></div>`).join('')}</nav>`
+}
+
+function lectureFigure(diagram) {
+  const annotations=(diagram.labels ?? []).map(label=>
+    `<span class="sketch-label" style="--label-x:${label.x}%;--label-y:${label.y}%">${esc(label.text)}</span>`).join('')
+  return `<figure class="lecture-figure"><div class="diagram-stage">
+    <canvas width="600" height="340" data-diagram="${esc(diagram.kind)}" role="img" aria-label="${esc(diagram.caption)}"></canvas>
+    ${annotations}</div><figcaption>${rich(diagram.caption)}</figcaption></figure>`
+}
+function lecturePanel(frame,i) {
+  const sketches=frame.sketches ?? [{...frame.diagram,labels:frame.labels}]
+  const explanation=frame.explanation ?? frame.reason ?? frame.points?.[0]?.text
+  return `<section class="lecture-panel" id="lecture-${esc(frame.id)}" tabindex="-1">
+    <header class="lecture-panel-title"><span aria-hidden="true">${i+1}</span><h2>${esc(frame.title)}</h2>
+      ${frame.archive ? `<span class="archive-marker" title="${esc(frame.archive)}">V starih vprašanjih</span>`:''}</header>
+    ${explanation ? `<p class="lecture-explanation">${rich(explanation)}</p>`:''}
+    <div class="lecture-visual ${sketches.length>1?'sketch-gallery':''}">${sketches.map(lectureFigure).join('')}</div>
+    ${frame.formula || frame.symbols?.length?`<div class="lecture-equation">
+      ${frame.formula?`<div class="equation-values">${formulaBlock(frame.formula)}</div>`:''}
+      ${frame.symbols?.length?`<dl class="formula-symbols" aria-label="Pomen simbolov">${frame.symbols.map(symbol=>
+        `<div><dt>${rich(symbol.symbol)}</dt><dd>${rich(symbol.meaning)}</dd></div>`).join('')}</dl>`:''}
+    </div>`:''}
+    <p class="source lecture-reference">${esc(frame.source)}${frame.archive ? `<span class="archive-reference">Arhiv · ${esc(frame.archive)}</span>`:''}</p>
+  </section>`
+}
+function lectureBody(topic) {
+  const {intro,source,frames}=topic.lecture
+  return `<div class="lecture-body">
+    <p class="lecture-intro">${rich(intro)}</p>
+    <nav class="lecture-jumps" aria-label="Razlage v predavanju">${frames.map((frame,i)=>
+      button(`<span>${i+1}</span> ${esc(frame.title)}`,'lecture-jump',attr('id',frame.id))).join('')}</nav>
+    ${frames.map(lecturePanel).join('')}
+    <div class="theory-source"><strong>Vir predavanja</strong><p>${esc(source)}</p></div>
+  </div>`
+}
+function topicsScreen(_, selectedPack) {
+  if (!selectedPack?.topics.length) return headline('Snov') + empty('Snov je v pripravi','Ko bo pripravljena, se bo prikazala v tem predmetu.')
+  const [topicId]=(route.id ?? '').split('~')
+  const topics=topicList()
+  const topic=topics.find(t=>t.id===topicId) ?? topics[0]
+  const next=topics[topics.indexOf(topic)+1]
+  const related=exerciseList().find(e=>e.topic===topic.id && e.kind==='teorija') ?? exerciseList().find(e=>e.topic===topic.id)
+  const events=inScope('events')
+  if (!events.some(e=>e.type==='view' && e.topic===topic.id)) {
+    record('view',{topic:topic.id})
+    persist()
+  }
+  const sidebar=lectureIndex(topics,topic)
+  const content=topic.lecture ? lectureBody(topic) :
+    `<article class="theory-paper"><p class="lead">${rich(topic.summary)}</p>
+    <p>${rich(topic.why)}</p><p class="source">${esc(topic.source)}</p></article>`
+  const attempts = events.filter(e=>e.topic===topic.id && e.type==='attempt')
+  const first = attempts.filter(e=>e.first)
+  const later = attempts.filter(e=>!e.first)
+  const level = progress(topic.id,events,exerciseList())
+  return `<div class="theory-layout">${sidebar}<div class="theory-content">
+    ${headline(esc(topic.title))}${button('Kazalo predavanj','theory-index','','outline theory-mobile-index')}${content}
+    <section class="theory-practice">
+      ${related ? link('Vadi to temo','naloge',related.id,'primary') : ''}
+      ${next ? link('Naslednje poglavje','snov',next.id,'outline') : ''}
+    </section>
+    <section class="theory-review"><h2>Napredek pri temi</h2><p>${level}${attempts.length ? `<br>${first.filter(e=>e.ok).length}/${first.length} pravilnih prvih poskusov · ${later.filter(e=>e.ok).length}/${later.length} pravilnih ponovitev`:''}</p>
+    <div class="actions">${['Ni jasno','Delno','Jasno'].map(s=>button(s,'clarity',`${attr('value',s)} ${attr('topic',topic.id)}`,'outline')).join('')}</div></section>
+  </div></div>`
+}
 
 function draftFor(id) {
   return find('drafts',scope()+'/'+id) ?? {id:scope()+'/'+id,...scopeFields(),exercise:id,index:0,answers:{},attempts:0,helped:false}
@@ -203,7 +274,7 @@ function exerciseRows(exercises) {
 }
 function exercisesScreen() {
   const exercises = exerciseList()
-  if (!exercises.length) return headline('Naloge') + empty('Naloge še čakajo','Pripravljene naloge se prikažejo po uvozu učnega paketa.',link('Odpri gradiva','gradiva','','primary'))
+  if (!exercises.length) return headline('Naloge') + empty('Naloge so v pripravi','Pripravljene naloge se bodo prikazale pri tem ocenjevanju.')
   if (simulationResults) {
     const score = simulationResults.filter(a=>a.ok===true).length
     const auto = simulationResults.filter(a=>a.ok!==null).length
@@ -215,7 +286,8 @@ function exercisesScreen() {
     const kinds = exercises.some(e=>e.kind==='teorija') ? `<label class="filter">Vrsta <select id="exercise-kind"><option value="">Vse naloge</option><option value="teorija" ${exerciseKind==='teorija'?'selected':''}>Teorija</option><option value="racun" ${exerciseKind==='racun'?'selected':''}>Računske in druge naloge</option></select></label>` : ''
     const matching = exercises.filter(e=>(!exerciseFilter || e.topic===exerciseFilter) &&
       (!exerciseKind || (e.kind==='teorija' ? 'teorija' : 'racun')===exerciseKind))
-    return headline('Naloge')+`<div class="row-tools">${filter}${kinds}${button('Poskusni preizkus','simulate','','outline')}</div>${matching.length ? exerciseRows(matching) : '<p>Za izbrana filtra ni nalog.</p>'}`
+    return headline('Naloge')+`<div class="row-tools">${filter}${kinds}${button('Poskusni preizkus','simulate','','outline')}</div>
+      ${matching.length ? exerciseRows(matching) : '<p>Za izbrana filtra ni nalog.</p>'}`
   }
   const simEntry = simulation ? simulationQueue[0] : null
   const draft = simulation ? {index:simEntry?.index ?? 0,answers:{[simEntry?.index]:find('drafts',scope()+'/simulation')?.field}} : draftFor(ex.id)
@@ -246,68 +318,73 @@ function exercisesScreen() {
     <p class="source">${esc(ex.origin)} · ${esc(ex.source)}</p></article>
     ${!simulation ? `<aside class="panel clarity"><h2>Jasnost koraka</h2>${['Ni jasno','Delno','Jasno'].map(s=>button(s,'clarity',`${attr('value',s)} ${attr('topic',ex.topic)} ${attr('exercise',ex.id)} ${attr('index',draft.index)}`,'outline')).join('')}</aside>` : ''}</div>`
 }
+
 function cardCandidates() {
-  const all = pack()?.cards ?? []
-  return manualCards ? all : all.filter(c => !find('reviews',scope()+'/'+c.id)?.due || find('reviews',scope()+'/'+c.id).due<=day())
+  const available = inScope('reviews')
+  const due = new Map(available.map(review=>[review.card,review.due]))
+  const base = pack()?.cards ?? []
+  const exam = topicList().filter(topic=>!topic.optional&&!topic.provisional).flatMap(topic=>
+    (topic.lessons ?? []).map(lesson=>({id:'izpit-'+topic.id+'-'+lesson.id,topic:topic.id,
+      front:lesson.feedback && lesson.recall ? lesson.recall : lesson.question,
+      back:lesson.feedback && lesson.recall ? lesson.feedback : lesson.why[0],
+      source:lesson.source,diagram:lesson.diagram,lesson})))
+  const filter = card => manualCards || !due.has(card.id) || due.get(card.id)<=day()
+  const questions=exam.filter(filter)
+  const quick=base.filter(filter)
+  if (cardMode==='exam') return questions
+  if (cardMode==='quick') return quick
+  return Array.from({length:Math.max(Math.ceil(questions.length/2),quick.length)},(_,i)=>[
+    ...questions.slice(i*2,i*2+2), ...quick.slice(i,i+1)
+  ]).flat()
 }
 function cardsScreen() {
   const all = pack()?.cards ?? []
-  if (!all.length) return headline('Kartice')+empty('Kartic še ni','Uvozi učni paket s karticami.',link('Odpri gradiva','gradiva','','primary'))
+  const hasExam = topicList().some(topic=>!topic.optional&&!topic.provisional&&topic.lessons?.length)
+  if (!all.length && !hasExam) return headline('Kartice')+empty('Kartice so v pripravi','Pripravljene kartice se bodo prikazale pri tem ocenjevanju.')
+  const filters=hasExam ? `<div class="card-modes" role="group" aria-label="Vrsta kartic">${[['mixed','Mešano'],['exam','Izpitna teorija'],['quick','Kratki priklic']].map(([value,label])=>
+    button(label,'card-mode',`${attr('value',value)} aria-pressed="${cardMode===value}"`)).join('')}</div>` : ''
   const candidates = cardCandidates()
-  const card = candidates.find(c=>c.id===cardId) ?? candidates[0]
-  if (!card) return headline('Kartice')+empty('Današnje kartice so opravljene','Kartice lahko kadarkoli ponoviš tudi ročno.',button('Začni ročno ponavljanje','manual-cards','','primary'))
+  const direct = route.id && route.id!==lastRequestedCard ? candidates.find(c=>c.id===route.id) : null
+  if (route.id) lastRequestedCard=route.id
+  const card = direct ?? candidates.find(c=>c.id===cardId) ?? candidates[0]
+  if (!card) return headline('Kartice')+filters+empty(manualCards?'Za to vrsto še ni kartic':'Kartice za danes so opravljene','Kartice lahko kadarkoli ponoviš tudi ročno.',manualCards?'':button('Začni ročno ponavljanje','manual-cards','','primary'))
   cardId = card.id
-  return headline('Kartice')+`<div class="flash panel"><div class="context">${manualCards?'Ročno ponavljanje':'Kartice v sklopu · '+Math.min(candidates.length,10)}</div><h2>${rich(card.front)}</h2>
-   ${revealed?`<div class="flash-back"><p class="lead">${rich(card.back)}</p><p class="source">${esc(topicName(card.topic))} · ${esc(card.source)}</p><p>Samoocena</p><div class="actions">${['Pozabil','Težko','Znam'].map(s=>button(s,'rate',attr('value',s),s==='Znam'?'primary':'outline')).join('')}</div></div>`:button('Obrni kartico','reveal','','primary')}
-   </div><div class="actions">${button(manualCards?'Nazaj na razpored':'Ročno ponavljanje','manual-cards','','outline')}</div>`
+  const topic=topicList().find(t=>t.id===card.topic)
+  const lesson=card.lesson
+  const label=lesson ? (lesson.kind==='priredba'?'Vaja po predlogi':'Izpitna teorija') : 'Kratki priklic'
+  return headline('Kartice')+filters+`<article class="flash-card">
+    <div class="flash-question"><div class="flash-meta"><span>${label}</span><span>${esc(topicName(card.topic))}</span></div>
+    <h2>${rich(card.front)}</h2>
+    ${!revealed && lesson ? '<p>Poskusi odgovor zapisati in skico narisati na papir.</p>' : ''}
+    ${revealed?'':button('Obrni kartico','reveal','','primary')}</div>
+    ${revealed?`<div class="flash-back" role="region" aria-label="Odgovor na kartici" tabindex="-1">
+      <p class="lead">${rich(card.back)}</p>${card.diagram ? theoryFigure(card.diagram) : ''}
+      ${lesson && topic?link('Poglej razlago v snovi','snov',topic.id,'theory-jump'):''}
+      <p class="source">${esc(card.source)}</p>
+      <div class="flash-rating"><strong>Samoocena</strong><div class="actions">${['Pozabil','Težko','Znam'].map(s=>button(s,'rate',attr('value',s),s==='Znam'?'primary':'outline')).join('')}</div></div>
+    </div>`:''}
+   </article><div class="flash-footer"><span>${manualCards?'Ročno ponavljanje':'Za ponavljanje danes · '+candidates.length}</span>${button(manualCards?'Nazaj na razpored':'Ročno ponavljanje','manual-cards','','text-button')}</div>`
 }
-function progressScreen() {
+function progressOverview(selectedPack) {
+  const topics = selectedPack?.topics.filter(topic=>!topic.optional&&!topic.provisional) ?? []
+  if (!topics.length) return ''
   const events = inScope('events')
-  if (!topicList().length) return headline('Napredek')+empty('Za to ocenjevanje še ni napredka','Po uvozu učnega paketa se tukaj prikažejo učni cilji.',link('Odpri gradiva','gradiva','','primary'))
+  const exercises = exerciseList()
+  const levels = topics.map(topic=>progress(topic.id,events,exercises))
+  const practiced = levels.filter(level=>level!=='Novo').length
+  const independent = levels.filter(level=>level==='Samostojno' || level==='Utrjeno').length
+  const reinforced = levels.filter(level=>level==='Utrjeno').length
   const attempts = events.filter(e=>e.type==='attempt')
-  return headline('Napredek')+`<div class="list">${topicList().map(topic=>{
-    const tries = attempts.filter(e=>e.topic===topic.id)
-    const first = tries.filter(e=>e.first)
-    const later = tries.filter(e=>!e.first)
-    const clarity = events.filter(e=>e.topic===topic.id&&e.type==='clarity').at(-1)
-    const stop = tries.filter(e=>!e.ok).at(-1)
-    return `<article class="panel progress-row"><div><h2>${link(esc(topic.title),'snov',topic.id)}</h2><p>${first.filter(e=>e.ok).length}/${first.length} pravilnih prvih poskusov · ${later.filter(e=>e.ok).length}/${later.length} pravilnih ponovitev</p>
-    ${clarity?`<small>Zadnja samoocena · ${esc(clarity.value)}</small>`:''}${stop?`<small>Zadnje mesto napake · ${esc(exerciseList().find(e=>e.id===stop.exercise)?.title ?? '')}, korak ${stop.index+1}</small>`:''}
-    </div><span class="tag">${progress(topic.id,events,exerciseList())}</span></article>`
-  }).join('')}</div>`
+  const first = attempts.filter(e=>e.first)
+  const later = attempts.filter(e=>!e.first)
+  return `<section class="progress-overview" aria-label="Napredek">
+    <span class="progress-title">Napredek</span>
+    <progress max="${topics.length}" value="${practiced}" aria-label="Število tem v vaji"></progress>
+    <span>${practiced} od ${topics.length} tem v vaji</span>
+    <span>${independent} samostojno · ${reinforced} utrjeno</span>
+    ${attempts.length ? `<small>${first.filter(e=>e.ok).length}/${first.length} pravilnih prvih poskusov · ${later.filter(e=>e.ok).length}/${later.length} pravilnih ponovitev</small>`:''}
+  </section>`
 }
-function materialsScreen() {
-  const materials = inScope('materials')
-  const active = materials.find(m=>m.id===materialId)
-  const selectedPack = pack()
-  const files = 'PDF z besedilom, TXT, MD ali ZIP z učnim paketom oziroma varnostno kopijo.'
-  const estimate = materials.reduce((sum,m)=>sum+(m.original?.size ?? 0),0)
-  return headline('Gradiva', 'Dodaj izvire, uvozi učni paket ali prenesi napredek.')+
-   `<div class="material-grid"><div>
-     <section class="panel importer"><h2>Uvoz gradiv</h2><p>${files} Datoteke DOCX in PPTX najprej izvozi v PDF.</p>
-     ${route.assessment==='brez'||route.assessment==='demo'?'<p>Za uvoz izberi ali dodaj ocenjevanje.</p>':''}
-     <label class="file-control">Izberi datoteke<input type="file" id="files" multiple accept=".pdf,.txt,.md,.zip"></label>
-     <p id="file-progress" role="status"></p></section>
-   ${selectedPack?.id && selectedPack.id!=='demo' ? `<section class="panel pack-info"><h2>Učni paket</h2><p>${topicList().length} tem · ${exerciseList().length} nalog · ${selectedPack.cards.length} kartic</p><p>${rich(selectedPack.note)}</p>
-     ${selectedPack.mapping?.length?`<details><summary>Preslikava arhivskih vprašanj in dokazov</summary><ul>${selectedPack.mapping.map(m=>`<li><strong>${esc(m.task)}</strong> · ${esc(m.status)}${m.topic?' · '+esc(topicName(m.topic)):''}<br><small>${esc(m.source)}</small></li>`).join('')}</ul></details>`:''}</section>`:''}
-   ${materials.length?`<section class="panel"><h2>Uvožene datoteke</h2><p>Izvirniki pri tem ocenjevanju: ${(estimate/1024/1024).toFixed(2)} MB.</p><div class="list">${materials.map(m=>button(`<strong>${esc(m.name)}</strong><small>${m.pages.length} strani${m.year?' · '+esc(m.year):''}${m.warning?' · '+esc(m.warning):''}</small>`,'material',attr('id',m.id),'file-row')).join('')}</div></section>`:''}
-   ${active ? materialDetails(active) : ''}</div>
-   <aside><section class="panel backup"><h2>Varnostna kopija</h2><p>Vključi učne pakete, podatke in napredek z vseh predmetov. Kopijo lahko uvoziš prek istega izbirnika.</p><label class="check"><input type="checkbox" id="include-originals" checked> Vključi izvirne datoteke</label><p class="source" id="storage-usage"></p>
-   ${button('Izvozi kopijo','backup','','outline')}</section></aside></div>`
-}
-function materialDetails(active) {
-  const current = active.pages.find(p=>p.number===page) ?? active.pages[0]
-  if (!current) return ''
-  return `<section class="panel material-detail"><h2>${esc(active.name)}</h2><div class="row-tools"><label>Stran<select id="material-page">${active.pages.map(p=>`<option value="${p.number}" ${p.number===current.number?'selected':''}>${p.number}</option>`).join('')}</select></label><label>Predlagana oznaka<select id="material-category">${categories.map(c=>`<option ${c===current.category?'selected':''}>${c}</option>`).join('')}</select></label></div>
-    <label class="check"><input type="checkbox" id="material-current" ${current.current?'checked':''}> Aktualno za to ocenjevanje</label>
-    <label>Naslov učnega cilja na tej strani<input id="material-title" value="${esc(current.title ?? '')}" maxlength="160" placeholder="Po želji"></label>
-    ${current.category==='stari kolokvij/izpit' ? `<label>Oznaka potrjenega primerljivega roka<input id="material-term" value="${esc(current.term ?? '')}" maxlength="120" placeholder="Datum, kolokvij in del"></label><p class="source">Za kopije istega roka uporabi enako oznako. Izpolni jo samo za rok, ki je primerljiv s tem ocenjevanjem.</p>`:''}
-    ${active.original?.type==='application/pdf' || (active.original && active.name.toLowerCase().endsWith('.pdf')) ? `${button('Prikaži stran PDF','pdf','','outline')}<div class="pdf-scroll"><canvas id="pdf" hidden aria-label="Stran PDF"></canvas></div>` : ''}
-    <details open><summary>Izločeno besedilo</summary><pre>${esc(current.text || 'Brez berljivega besedila.')}</pre></details>
-    ${!pack() || pack().id.endsWith('/outline') ? button('Predlagaj učne cilje iz označenih strani','outline-topics','','outline') : ''}</section>`
-}
-
-
 function dialog(title, body) {
   const box = document.querySelector('#dialog')
   box.innerHTML = `<div class="dialog-heading"><h2 id="dialog-title">${title}</h2>${button('Zapri','close-dialog','','text-button')}</div>${body}`
@@ -325,95 +402,27 @@ function editor(kind) {
       <button class="primary">Shrani</button></form>`)
   }
 }
-function importReview() {
-  const box = preview
-  const details = box.valid.map(({file,kind,data,includesOriginals})=>{
-    if (kind==='backup') return `<li><strong>${esc(file)}</strong> · kopija · ${data.materials.length} gradiv, ${data.events.length} učnih dogodkov · ${includesOriginals?'z izvirniki':'brez izvirnikov'}</li>`
-    if (kind==='course') return `<li><strong>${esc(data.subject)} / ${esc(data.assessment)}</strong> · ${data.topics.length} tem, ${data.exercises.length} nalog, ${data.cards.length} kartic</li>`
-    return `<li><strong>${esc(data.name)}</strong> · ${data.pages.length} strani${data.warning?' · '+esc(data.warning):''}</li>`
-  }).join('')
-  dialog('Predogled uvoza',`<p>Posamična gradiva bodo dodana v ${esc(assessment()?.name ?? 'izbrano ocenjevanje')}. Paket izbere predmet in ocenjevanje po imenu. Kopija se združi z lokalnimi podatki.</p>
-    <ul>${details}</ul>${box.errors.length?`<ul class="warning">${box.errors.map(error=>`<li>${esc(error)}</li>`).join('')}</ul>`:''}${box.valid.length?button('Potrdi uvoz','confirm-import','','primary'):''}`)
+function backupState(source) {
+  return {...source,materials:[],packs:[]}
 }
-async function inspectFiles(files) {
-  const progress = document.querySelector('#file-progress')
-  const target = scopeFields()
-  const valid = []
-  const errors = []
-  for (const [i,file] of Array.from(files).entries()) {
-    if (progress?.isConnected) progress.textContent = `Berem ${i+1} od ${files.length} datotek …`
-    try {
-      if (['demo','brez'].includes(target.assessmentId) && !file.name.toLowerCase().endsWith('.zip')) throw Error('Najprej izberi ocenjevanje.')
-      const item=await readImport(file,target)
-      if (item.kind==='course') {
-        const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer())
-        item.data.fingerprint=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('')
-      }
-      valid.push({file:file.name,...item})
-    } catch (error) {
-      errors.push(file.name + ' · ' + error.message)
-    }
-  }
-  if (progress?.isConnected) progress.textContent = ''
-  preview = {valid,errors}
-  importReview()
+async function inspectBackup(file) {
+  const {kind,data}=await readImport(file)
+  if (kind!=='backup') throw Error('Izberi varnostno kopijo napredka iz Učnice.')
+  backupPreview=backupState(data)
+  dialog('Obnovi napredek',`<p>V kopiji je ${data.events.length} učnih dogodkov. Napredek se bo združil z obstoječim.</p>${button('Potrdi obnovitev','confirm-backup','','primary')}`)
 }
-async function confirmImport() {
-  const before = state
-  state = structuredClone(state)
-  let jump
-  const counts = {new:0, duplicate:0, conflicts:0}
+async function restoreBackup() {
+  const before=state
+  state=mergeBackup(state,backupPreview)
   try {
-    for (const {kind,data} of preview.valid) {
-      if (kind==='backup') {
-        const conflictCount = current => Object.values(current).filter(Array.isArray).flat().filter(item=>item.conflictOf).length
-        const prior=conflictCount(state)
-        state=mergeBackup(state,data)
-        counts.conflicts+=conflictCount(state)-prior
-        counts.new++
-        continue
-      }
-      if (kind==='material') {
-        if (find('materials',data.id)) counts.duplicate++
-        else { state.materials.push(data); counts.new++ }
-        continue
-      }
-      let target = state.subjects.find(s=>s.name.toLocaleLowerCase('sl')===data.subject.toLocaleLowerCase('sl'))
-      if (!target) { target={id:crypto.randomUUID(),name:data.subject}; state.subjects.push(target) }
-      const duplicate=state.packs.find(p=>p.subjectId===target.id && p.fingerprint===data.fingerprint)
-      if (duplicate) {
-        counts.duplicate++
-        jump=[target.id,duplicate.assessmentId,'danes']
-        continue
-      }
-      let criterion = state.assessments.find(a=>a.subjectId===target.id && a.name.toLocaleLowerCase('sl')===data.assessment.toLocaleLowerCase('sl'))
-      if (!criterion) { criterion={id:crypto.randomUUID(),subjectId:target.id,name:data.assessment,date:'',minutes:35}; state.assessments.push(criterion) }
-      const id = target.id+'/'+criterion.id+'/pack'
-      const previous = find('packs',id)
-      if (previous) {
-        const newCriterion={...criterion,id:crypto.randomUUID(),name:criterion.name+' (nov uvoz)',scopeConfirmed:false}
-        state.assessments.push(newCriterion)
-        state.packs.push({...data,id:target.id+'/'+newCriterion.id+'/pack',subjectId:target.id,assessmentId:newCriterion.id})
-        counts.new++
-        criterion=newCriterion
-      } else {
-        state.packs.push({...data,id,subjectId:target.id,assessmentId:criterion.id})
-        counts.new++
-      }
-      jump = [target.id,criterion.id,'danes']
-    }
     await persist()
   } catch (error) {
-    state = before
+    state=before
     throw error
   }
-  preview = undefined
-  notice = `Uvoz končan. ${counts.new} dodano, ${counts.duplicate} dvojnikov preskočenih.${counts.conflicts?' Konfliktni zapisi ohranjeni: '+counts.conflicts+'.':''}`
-  if (jump) {
-    keepNotice=location.hash!=='#'+jump.join('/')
-    navigate(jump.join('/'))
-  }
-  else render()
+  backupPreview=undefined
+  notice='Napredek je obnovljen.'
+  render()
 }
 function navigate(hash) {
   const target = '#'+hash.replace(/^#/,'')
@@ -500,22 +509,6 @@ function rememberField(form) {
   draft.answers[draft.index] = step.options ? data.getAll('answer').map(Number) : data.get('answer')
   setDraft(draft)
 }
-function outlineTopics() {
-  const pages = inScope('materials').flatMap(m=>m.pages.filter(p=>p.current&&p.text.trim()).map(p=>({p,m})))
-  if (!pages.length) throw Error('Najprej označi aktualno stran z berljivim besedilom.')
-  const topics = pages.slice(0,300).map(({m,p})=> ({
-    id:'cilj-'+m.hash.slice(0,24)+'-'+p.number,title:p.title || p.text.trim().split('\n').find(line=>line.trim().length>8)?.trim().slice(0,85) || 'Stran '+p.number,
-    summary:'Osnutek učnega cilja. Preglej označeno stran in preveri naslov.',
-    why:'Odpri izvorno stran v zavihku Gradiva.',
-    recognize:'Za učno razlago in preverjene naloge uvozi pripravljen paket.',
-    source:m.name+', str. '+p.number, priority:'navaden'}))
-  const old=inScope('materials').flatMap(m=>m.pages.filter(p=>!p.current && p.text.trim() && p.category==='stari kolokvij/izpit')
-    .map(p=>({key:m.hash.slice(0,24)+'-'+p.number,source:m.name+', str. '+p.number,term:p.term,text:p.text})))
-  const evidence=scopeEvidence(topics,old)
-  upsert('packs',{id:scope()+'/outline',...scopeFields(),schemaVersion:1,kind:'course',subject:subject().name,assessment:assessment().name,status:'draft',
-    note:'Predlog temelji na naslovih ročno označenih strani. Ujemanje iz arhiva preveri pri viru in potrdi obseg.',...evidence,exercises:[],cards:[]})
-  persist(); navigate(url('snov'))
-}
 function rateCard(value) {
   if (!revealed) return
   const cards = cardCandidates()
@@ -534,9 +527,25 @@ async function clickAction(action, data) {
   const ex = exerciseList().find(e=>e.id===data.id)
   switch (action) {
     case 'subject': selectSubject(data.id); break
+    case 'select-assessment': navigate([route.subject,data.id,'danes'].map(encodeURIComponent).join('/')); break
+    case 'theory-index': {
+      const index=document.querySelector('.theory-index')
+      index?.focus({preventScroll:true})
+      index?.scrollIntoView()
+      break
+    }
+    case 'lecture-jump': {
+      const panel=document.getElementById('lecture-'+data.id)
+      panel?.focus({preventScroll:true})
+      panel?.scrollIntoView()
+      break
+    }
     case 'new-subject': case 'new-assessment': case 'settings': editor(action); break
     case 'close-dialog': document.querySelector('#dialog').close(); break
-    case 'confirm-import': await confirmImport(); break
+    case 'backup-dialog':
+      dialog('Varnostna kopija',`<p>Prenesi ali obnovi napredek, osnutke in ponovitve kartic.</p><div class="actions">${button('Izvozi kopijo','backup','','outline')}</div><label class="file-control">Obnovi iz kopije<input type="file" id="files" accept=".zip"></label>`)
+      break
+    case 'confirm-backup': await restoreBackup(); break
     case 'confirm-scope': assessment().scopeConfirmed=true; persist(); render(); break
     case 'update': await update?.(); break
     case 'clarity':
@@ -574,19 +583,15 @@ async function clickAction(action, data) {
     case 'restart': setDraft({...draftFor(data.id),index:0,answers:{},attempts:0,helped:false,hadError:false,finished:false,result:undefined,showHint:false}); render(); break
     case 'simulate': startSimulation(); break
     case 'close-results': simulationResults=undefined; navigate(url('naloge')); break
-    case 'reveal': revealed=true; render(); document.querySelector('[data-action="rate"]')?.focus(); break
+    case 'reveal': revealed=true; render(); document.querySelector('.flash-back')?.focus(); break
     case 'rate': rateCard(data.value); document.querySelector('[data-action="reveal"], [data-action="manual-cards"]')?.focus(); break
     case 'manual-cards': manualCards=!manualCards; cardId=undefined; revealed=false; render(); break
-    case 'material': materialId=data.id; page=1; render(); document.querySelector('.material-detail')?.scrollIntoView({block:'nearest'}); break
-    case 'outline-topics': outlineTopics(); break
-    case 'pdf': {
-      const canvas=document.querySelector('#pdf')
-      canvas.hidden=false
-      await renderPdf(find('materials',materialId).original,page,canvas)
+    case 'card-mode':
+      cardMode=data.value; cardId=undefined; revealed=false; render()
+      document.querySelector('[data-action="card-mode"][aria-pressed="true"]')?.focus()
       break
-    }
     case 'backup': {
-      const blob=await makeBackup(state,document.querySelector('#include-originals').checked)
+      const blob=await makeBackup(backupState(state),false)
       const download=document.createElement('a')
       download.href=URL.createObjectURL(blob)
       download.download='ucnica-kopija-'+day()+'.zip'
@@ -649,45 +654,36 @@ app.addEventListener('submit',event=>{
 app.addEventListener('change',event=>{
   const field=event.target
   if (field.id==='mobile-subject') { if (field.value==='+') editor('new-subject'); else selectSubject(field.value); return }
-  if (field.id==='assessment') { if (field.value==='+') editor('new-assessment'); else navigate(route.subject+'/'+field.value+'/danes'); return }
-  if (field.id==='files' && field.files.length) { inspectFiles(field.files).catch(frontendError); field.value=''; return }
+  if (field.id==='files' && field.files.length) { inspectBackup(field.files[0]).catch(error=>{
+    dialog('Obnovitev kopije',`<p role="alert">${esc(error.message)}</p>`)
+  }); field.value=''; return }
   if (field.id==='exercise-filter') { exerciseFilter=field.value; render(); document.querySelector('#exercise-filter')?.focus(); return }
   if (field.id==='exercise-kind') { exerciseKind=field.value; render(); document.querySelector('#exercise-kind')?.focus(); return }
-  if (field.id==='material-page') { page=Number(field.value); render(); return }
-  if (['material-category','material-current','material-title','material-term'].includes(field.id)) {
-    const selected=find('materials',materialId).pages.find(p=>p.number===page)
-    if (field.id==='material-category') selected.category=field.value
-    if (field.id==='material-current') selected.current=field.checked
-    if (field.id==='material-title') selected.title=field.value.trim()
-    if (field.id==='material-term') selected.term=field.value.trim()
-    persist()
-    if (field.id==='material-category') render()
-    return
-  }
 })
 app.addEventListener('input',event=>{ if (event.target.form?.id==='answer-form') rememberField(event.target.form) })
 window.addEventListener('hashchange',()=>{
   const next=getRoute()
   if (next.subject!==route.subject || next.assessment!==route.assessment) {
-    exerciseFilter=''; exerciseKind=''; cardId=undefined; manualCards=false
+    exerciseFilter=''; exerciseKind=''; cardId=undefined; manualCards=false; cardMode='mixed'
   }
   if (!prepMode && (next.tab!=='naloge'||next.id!==route.id||next.assessment!==route.assessment)) {
     simulation=false; simulationResults=undefined
   }
   prepMode=false
+  if (next.tab!=='kartice' || route.id!==next.id) lastRequestedCard=undefined
+  if (next.tab==='kartice' && next.id) { cardMode='mixed'; manualCards=true }
   revealed=false
-  if (!keepNotice) notice=''
-  keepNotice=false
+  notice=''
   render()
   document.querySelector('#content').focus({preventScroll:true})
   window.scrollTo(0,0)
 })
 document.addEventListener('click',event=>{
   if (event.target.closest('#dialog [data-action="close-dialog"]')) {
-    if (document.querySelector('#assessment')?.value==='+') document.querySelector('#assessment').value=route.assessment
     if (document.querySelector('#mobile-subject')?.value==='+') document.querySelector('#mobile-subject').value=route.subject
   }
 })
+window.addEventListener('resize',syncMathFocus)
 
 
 function sketch(canvas) {
@@ -743,19 +739,49 @@ function sketch(canvas) {
     text('Naklon = ΔF / Δl = k',135,49,green)
   }
 }
+
+async function loadPreparedCourses() {
+  if (!['localhost','127.0.0.1','[::1]'].includes(location.hostname) || !navigator.onLine) return false
+  const base=import.meta.env.BASE_URL+'__ucnica/'
+  const settings={cache:'no-store',signal:AbortSignal.timeout(6000)}
+  const response=await fetch(base+'catalog.json',settings)
+  if (!response.ok) throw Error('Lokalni katalog učnih vsebin trenutno ni dosegljiv.')
+  const {packs}=await response.json()
+  let changed=false
+  for (const entry of packs) {
+    const id=entry.subjectId+'/'+entry.assessmentId+'/pack'
+    if (find('packs',id)?.preparedRevision===entry.revision) continue
+    try {
+      const source=await fetch(base+'packs/'+encodeURIComponent(entry.file),{...settings,signal:AbortSignal.timeout(10000)})
+      if (!source.ok) throw Error('Paketa ni mogoče prebrati.')
+      const {kind,data}=await readImport(new File([await source.blob()],entry.file,{type:'application/zip'}))
+      if (kind!=='course' || data.assessment!==entry.name) throw Error('Paket se ne ujema z ocenjevanjem.')
+      if (!find('subjects',entry.subjectId)) state.subjects.push({id:entry.subjectId,name:data.subject})
+      const existing=find('assessments',entry.assessmentId)
+      if (existing && existing.subjectId!==entry.subjectId) throw Error('Identiteta ocenjevanja je že v uporabi.')
+      if (!existing) state.assessments.push({id:entry.assessmentId,subjectId:entry.subjectId,name:entry.name,date:'',minutes:35})
+      upsert('packs',{...data,id,subjectId:entry.subjectId,assessmentId:entry.assessmentId,
+        preparedId:entry.id,preparedRevision:entry.revision})
+      changed=true
+    } catch (error) {
+      notice=entry.name+' · '+error.message
+    }
+  }
+  return changed
+}
+
 try {
   state=await loadState()
 } catch(error) {
   notice='Lokalna shramba trenutno ni dosegljiva. '+error.message
 }
-if (!state.assessments.some(row=>row.id==='prvi-kolokvij')) {
-  state.assessments.push({id:'prvi-kolokvij',subjectId:'strojni-elementi',name:'1. kolokvij',date:'',minutes:35})
-  persist()
+try {
+  if (await loadPreparedCourses()) await persist()
+} catch(error) {
+  if (!state.packs.length) notice=error.message
 }
 render()
-document.fonts.ready.then(()=>{
-  for (const canvas of document.querySelectorAll('canvas[data-sketch]')) sketch(canvas)
-})
+document.fonts.ready.then(drawFigures)
 setupPwa({
   onStatus(status) {
     offline=status

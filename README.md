@@ -1,6 +1,6 @@
 ﻿# Učnica
 
-Lokalna učna aplikacija za Windows in telefon. Učenje, napredek in uvožena gradiva so v IndexedDB v izbranem brskalniku.
+Lokalna učna aplikacija. Pripravljena vsebina in napredek so v IndexedDB v izbranem brskalniku.
 
 ## Zagon v Windows
 
@@ -22,17 +22,19 @@ Razvojna in produkcijska naslova imata ločeno shrambo. Ostani na istem naslovu 
 
 ## Prvi kolokvij iz Strojnih elementov
 
-V zasebnem delovnem prostoru je pripravljen paket `local/SE1-Prvi-kolokvij.zip`. V aplikaciji odpri **Strojni elementi → 1. kolokvij → Gradiva → Izberi datoteke**, izberi ZIP in potrdi predogled. Za teorijo odpri **Naloge → Vrsta → Teorija**. **Danes** prikaže predlagani naslednji korak, datum, dnevni čas in razpored. Brez izbranega datuma je privzetih 35 minut na dan. Pod **Obseg za potrditev** so zabeleženi uporabljeni viri obsega in negotovosti.
+Ko odpreš lokalno Učnico, je **Strojni elementi → 1. kolokvij** že pripravljen. **Danes** prikaže naslednji korak in razpored, napredek pa je na vrhu vsakega zaslona. Privzeti dnevni čas je 35 minut. Na dnu strani **Danes** je opisan obseg ocenjevanja.
 
-Šolske PDF-je lahko dodaš ločeno in jih označiš po straneh. Primerljive stare roke označi z isto oznako na vseh kopijah istega roka. Aplikacija ohrani eno kopijo iste datoteke pri posameznem ocenjevanju. Izdelan paket vsebuje uredniško pregledane razlage in naloge. Samodejni uvoz drugega gradiva predlaga osnutek po naslovih in ujemanju izrazov. Skeni brez berljivega besedila so označeni. Za DOCX in PPTX uporabi izvoz v PDF.
+**Snov** odpre teorijo iz predavanj. Kazalo te vodi po poglavjih s kratkimi razlagami, ločenimi skicami in pomeni simbolov ob formulah. Oznaka **V starih vprašanjih** pove, kateri deli so se pojavili v arhivu. V Naloge in Kartice vadiš izpitni priklic. Graf in kratek odgovor na kartici se pokažeta po obratu.
 
-Če želiš preveriti delovanje brez zasebnega paketa, v izbirniku ocenjevanja odpri **Demo**. Demo vsebuje izmišljene podatke.
+### Priprava naslednjih ocenjevanj
+
+Uporabnik pošlje gradivo v pogovoru ali ga da v delovno mapo. Izvajalec pripravi pregledano učno vsebino in jo preveri v delujoči aplikaciji. Paket shrani v `local/` in doda zapis v `local/prepared.json`. Katalog vsebuje seznam `packs` z zapisi `id`, `subjectId`, `assessmentId`, `name` in `file` (ime ZIP-a poleg kataloga). Ohrani ID pri dopolnjevanju iste vsebine. Vite katalog in pakete dostavlja samo krajevnemu brskalniku. Zasebni viri in paketi so zunaj javnega izdelka.
 
 ## Telefon in varnostne kopije
 
-Po lastni objavi na HTTPS odpri naslov v Chromu na Androidu ali Safariju na iPhonu, nato uporabi **Namesti aplikacijo** ali **Dodaj na začetni zaslon**. Počakaj na obvestilo **Pripravljeno za uporabo brez povezave**. Prenesi lastni ZIP v telefon in ga izberi v zavihku **Gradiva**. Aktualne različice se ponudijo v vrstici **Posodobi**. Med potrditvijo posodobitve zapri druge zavihke Učnice.
+Po prvem odprtju lokalnega naslova počakaj na **Pripravljeno za uporabo brez povezave**. Ko je na voljo sprememba aplikacije, se prikaže **Posodobi**. Med potrditvijo zapri druge zavihke Učnice. Statični GitHub Pages vsebuje programsko ogrodje. Dostava zasebnega učnega paketa na telefon zahteva ločeno lokalno namestitev in še ni vzpostavljena.
 
-V **Gradiva → Varnostna kopija** lahko izvoziš napredek, pakete in gradiva, po izbiri brez izvornih datotek. Pri uvozu se pokaže predogled. Podatki se združujejo, dvojniki se preskočijo in konflikti se ohranijo. Varnostna kopija je zasebna. Po izbrisu podatkov brskalnika napredek obnovi iz kopije. Za učenje naprave uporabljajo lastno lokalno shrambo.
+Možnost **Varnostna kopija** na dnu omogoča izvoz in obnovitev napredka, osnutkov in ponovitev kartic. Ob obnovitvi se pokaže predogled. Podatki se združijo, dvojniki se preskočijo in konflikti se ohranijo. Kopijo hrani zasebno.
 
 ## Preizkusi
 
@@ -42,14 +44,14 @@ npm run build
 npm run test:browser
 ```
 
-Brskalniški test privzeto uporabi nameščeni Chrome. Za Edge nastavi `$env:APP_BROWSER='msedge'`. Preizkusi uporabljajo sintetične podatke. Na Windows sta bila preverjena Chrome in Edge Chromium 158, tudi postavitve pri 360 in 390 slikovnih pikah, široka postavitev, tipkovnica in simulacija izgube povezave. Preverjeni so bili uvoz gradiv in paketa, lokalni PDF, osnutek, kartice, varnostna kopija, obnovitev na drugem izvoru ter zavrnitev nepopolne posodobitve. Android in iOS na fizičnih napravah še čakata na preizkus. Shramba ima prvo različico sheme, zato prehod na drugo različico sheme še ni preizkušen.
+Brskalniški test privzeto uporabi nameščeni Chrome. Za Edge nastavi `$env:APP_BROWSER='msedge'`. Preizkusi uporabljajo sintetične podatke. Na Windows sta bila preverjena Chrome in Edge, tudi pri širinah 360 in 390 slikovnih pik. Preverjeni so samodejno nalaganje, napredek na vrhu, osnutek, kartice, ponovni zagon brez povezave, obnovitev na drugem izvoru in odsotnost zasebnih datotek v javnem buildu. Fizični Android in iPhone še čakata na preizkus.
 
 ## GitHub Pages
 
-Workflow je pripravljen. Zasebni delovni repozitorij ima gradiva že v zgodovini Git, zato preverjanje objave zavrne ta repozitorij. Za Pages uporabi nov prazen repozitorij in izvoz samo programske kode.
+Push v glavno vejo požene preizkuse in preveri build. Za Pages uporabi nov prazen repozitorij in izvoz samo programske kode. Obstoječi repozitorij ima gradiva v zgodovini Git, zato preverjanje objave zavrne njegovo zgodovino.
 
 ```powershell
 npm run export:source -- C:/pot/do/prazne-mape
 ```
 
-Po pregledu izvoza v novem repozitoriju v nastavitvah **Pages → Source** izberi **GitHub Actions**. Workflow preveri zgodovino, namesti zaklenjene odvisnosti, požene teste, zgradi in preveri statični artefakt, nato ga objavi. Pri projektnem naslovu sam nastavi osnovno pot. Paket, profil, kopije in izvorna gradiva ostanejo v zasebnem delovnem prostoru.
+Po pregledu izvoza v novem repozitoriju v nastavitvah **Pages → Source** izberi **GitHub Actions**. Na glavni veji ročno zaženi **Preizkusi in GitHub Pages** in vključi možnost **publish**. Po uspešnih preizkusih workflow preveri zgodovino, zgradi statični artefakt za pravilno osnovno pot in ga objavi. Brez izbire publish se izvede samo preverjanje.

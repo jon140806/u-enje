@@ -196,6 +196,35 @@ function validStep(step) {
     step.feedback.length === step.options.length && step.feedback.every(message => optionalStr(message, 4_000)))
 }
 
+const validDiagram = diagram => isRecord(diagram) && routeId(diagram.kind) && str(diagram.caption, 4_000)
+
+function validTheoryLesson(lesson) {
+  const paragraphs = value => Array.isArray(value) && value.length > 0 && value.length <= 16 &&
+    value.every(text => str(text, 4_000))
+  return routeId(lesson.id) && str(lesson.question, 4_000) && str(lesson.source) &&
+    paragraphs(lesson.answer) && paragraphs(lesson.why) &&
+    optionalRecords(lesson.derivation, 16, step => str(step.formula, 4_000) && str(step.why, 4_000)) &&
+    validDiagram(lesson.diagram) && (lesson.kind == null || ['arhiv','priredba'].includes(lesson.kind)) &&
+    (lesson.additionalDiagram == null || validDiagram(lesson.additionalDiagram)) &&
+    optionalStr(lesson.recall, 4_000) && optionalStr(lesson.feedback, 4_000)
+}
+
+function validLecture(lecture) {
+  const coordinate = value => Number.isFinite(value) && value>=0 && value<=100
+  const labels = value => optionalRecords(value,8,label=>str(label.text,60) && coordinate(label.x) && coordinate(label.y))
+  return isRecord(lecture) && str(lecture.intro,4_000) && str(lecture.source) && optionalStr(lecture.group,160) &&
+    Array.isArray(lecture.frames) && lecture.frames.length>0 && records(lecture.frames,24,frame=>
+      routeId(frame.id) && str(frame.title,300) && validDiagram(frame.diagram) && optionalStr(frame.source,4_000) &&
+      optionalStr(frame.formula,4_000) && optionalStr(frame.reason,4_000) &&
+      optionalStr(frame.explanation,2_000) && optionalStr(frame.archive,1_000) && labels(frame.labels) &&
+      optionalRecords(frame.symbols,20,item=>str(item.symbol,300) && str(item.meaning,600)) &&
+      (frame.sketches==null || Array.isArray(frame.sketches) && frame.sketches.length>0 &&
+        optionalRecords(frame.sketches,6,sketch=>validDiagram(sketch) && labels(sketch.labels))) &&
+      Array.isArray(frame.points) && frame.points.length>0 && optionalRecords(frame.points,8,point=>
+        str(point.label,260) && str(point.text,4_000) &&
+        (point.x==null && point.y==null || coordinate(point.x) && coordinate(point.y))))
+}
+
 function validateCourse(data) {
   if (!isRecord(data) || data.kind !== 'course' || data.schemaVersion !== 1 ||
       !str(data.subject, 180) || !str(data.assessment, 180) ||
@@ -203,6 +232,8 @@ function validateCourse(data) {
       !records(data.topics, 300, topic => routeId(topic.id) && str(topic.title, 500) && str(topic.summary) &&
         str(topic.why) && str(topic.recognize) && str(topic.source) &&
         optionalStr(topic.diagram, 80) && optionalStr(topic.evidence, 12_000) &&
+        (topic.lessons == null || records(topic.lessons, 20, validTheoryLesson)) &&
+        (topic.lecture == null || validLecture(topic.lecture)) &&
         (topic.priority == null || ['visok', 'srednji', 'navaden'].includes(topic.priority)))) {
     invalid('Učni paket nima veljavnega opisa predmeta ali učnih ciljev.')
   }
@@ -212,7 +243,8 @@ function validateCourse(data) {
       ['primer', 'priredba', 'stari rok', 'nova vaja'].includes(exercise.origin) &&
       Array.isArray(exercise.steps) && exercise.steps.length > 0 && exercise.steps.length <= 30 &&
       exercise.steps.every(step => isRecord(step) && validStep(step))) ||
-      !records(data.cards, 3000, card => routeId(card.id) && topics.has(card.topic) && str(card.front) && str(card.back) && str(card.source)) ||
+      !records(data.cards, 3000, card => routeId(card.id) && topics.has(card.topic) && str(card.front) && str(card.back) &&
+        str(card.source) && (card.diagram == null || validDiagram(card.diagram))) ||
       !optionalRecords(data.mapping, 5000, entry => str(entry.task) && str(entry.source) &&
         ['znotraj', 'delno', 'zunaj', 'nejasno'].includes(entry.status) &&
         (entry.topic == null || topics.has(entry.topic))) ||

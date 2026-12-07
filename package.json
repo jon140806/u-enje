@@ -1,9 +1,11 @@
 {
   "name": "ucna-delavnica",
-  "version": "1.0.0",
+  "version": "1.4.0",
   "private": true,
   "type": "module",
-  "engines": { "node": "^22.13.0 || ^24.0.0" },
+  "engines": {
+    "node": "^22.13.0 || ^24.0.0"
+  },
   "scripts": {
     "dev": "vite --host localhost",
     "test": "node --test \"test/*.test.js\"",

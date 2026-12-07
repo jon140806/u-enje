@@ -1,68 +1,91 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rmdir, unlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 
-const first = 'strojni-elementi/prvi-kolokvij'
-const demo = 'strojni-elementi/demo'
-const draftRoute = demo + '/naloge/demo-primer'
-const fixtureText = 'Teorija\nTestna natezna palica se pri osni sili podaljsa.\fVaje\nIzracunaj silo in pomik.'
-const lesson = {
-  schemaVersion: 1, kind: 'course', subject: 'Strojni elementi', assessment: '1. kolokvij', status: 'draft',
-  note: 'Sintetični preizkus uvoza. <img src="https://example.invalid/test.png">',
+const subjectId = 'strojni-elementi'
+const assessmentId = 'prvi-kolokvij'
+const first = subjectId + '/' + assessmentId
+const topicId = 'preizkus-prerez'
+const exerciseId = 'preizkus-napetost'
+const draftRoute = first + '/naloge/' + exerciseId
+const archiveName = 'synthetic-local-course.zip'
+const privateSource = 'Synthetic fixture identifier 9A7F3403'
+const course = {
+  schemaVersion: 1, kind: 'course', subject: 'Strojni elementi', assessment: '1. kolokvij',
+  status: 'confirmed', note: 'Sintetični preizkus aplikacije.',
   topics: [{
-    id: 'test-palica', title: 'Preizkus raztezka', summary: 'Raztezek je $\\Delta l$.',
-    why: 'Palico obremenimo vzdolž osi.', recognize: 'Podani sta sila in dolžina.', source: 'Sintetični primer',
+    id: topicId, title: 'Preizkus osne napetosti',
+    summary: 'Sila se prenaša skozi prerez palice. <img src="https://example.invalid/preizkus.png">',
+    why: 'Napetost je $\\sigma=F/A$.', recognize: 'Podani sta sila in površina.', source: privateSource,
+    lecture: {
+      intro:'Napetost pojasni prerez palice.', source:privateSource, group:'Mehanika',
+      frames:[{id:'prerez-razlaga',title:'Ravnotežje prereza',
+        diagram:{kind:'tensile',caption:'Preizkusni graf napetosti.'},
+        points:[{label:'Os napetosti',text:'Napetost dobimo iz sile in prereza.'}],
+        explanation:'Napetost dobimo iz sile in prereza.', archive:'Sintetična arhivska oznaka.',
+        labels:[{text:'Os napetosti',x:18,y:23}],
+        formula:'$\\sigma=\\frac{F}{A}$', symbols:[{symbol:'$F$',meaning:'osna sila [N]'}]}],
+    },
+    lessons: [{
+      id:'preizkus-izpeljava', question:'Kako zapišeš osno napetost v natezni palici?', source:privateSource,
+      answer:['Zapišem $\\sigma=F/A$.'],
+      why:['Sila je enakomerno porazdeljena po prerezu. <img src="https://example.invalid/preizkus.png">'],
+      derivation:[{formula:'$F=\\sigma A$',why:'Ravnotežje prereza da zvezo.'}],
+      diagram:{kind:'tensile',caption:'Preizkusni diagram napetosti in raztezka.'},
+    }],
   }],
-  exercises: [], cards: [],
+  exercises: [{
+    id: exerciseId, topic: topicId, title: 'Napetost v preizkusu',
+    prompt: 'Na natezno palico s prerezom 20 mm² deluje sila 800 N.',
+    source: privateSource, origin: 'primer',
+    steps: [{
+      prompt: 'Katera količina opiše prerez?', options: ['Površina', 'Dolžina'], correct: [0],
+      feedback: ['Površina določa velikost prereza.', 'Dolžina je potrebna za izračun raztezka.'],
+      hint: 'Premisli, po kateri površini se prenaša sila.', explanation: 'Uporabi površino prereza.',
+    }, {
+      prompt: 'Kolikšna je povprečna osna napetost?', answer: 40, unit: 'MPa',
+      hint: 'Deli silo s površino.', explanation: '$800/20=40\\,\\mathrm{MPa}$.',
+    }],
+  }],
+  cards: [{
+    id: 'preizkus-kartica-1', topic: topicId, source: privateSource,
+    front: 'Koliko MPa je 1 N/mm²?', back: '1 MPa.',
+  }, {
+    id: 'preizkus-kartica-2', topic: topicId, source: privateSource,
+    front: 'Kako izračunam osno napetost?', back: 'Silo deliš s površino prereza.',
+  }],
 }
-async function packageWithImage(size) {
-  const icon = await readFile(new URL('../public/icons/icon-' + size + '.png', import.meta.url))
-  const bytes = zipSync({ 'manifest.json': strToU8(JSON.stringify(lesson)), 'images/primer.png': icon })
-  return { name: 'test.zip', mimeType: 'application/zip', buffer: Buffer.from(bytes) }
-}
-
-function fixturePdf() {
-  const content = 'BT /F1 14 Tf 50 700 Td (Teorija: sinteticen primer natezne palice.) Tj ET\n'
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-    '<< /Length ' + content.length + ' >>\nstream\n' + content + 'endstream',
-  ]
-  let pdf = '%PDF-1.4\n'
-  const offsets = [0]
-  for (const [index, value] of objects.entries()) {
-    offsets.push(pdf.length)
-    pdf += (index + 1) + ' 0 obj\n' + value + '\nendobj\n'
-  }
-  const xref = pdf.length
-  pdf += 'xref\n0 6\n0000000000 65535 f \n'
-  for (const offset of offsets.slice(1)) pdf += String(offset).padStart(10, '0') + ' 00000 n \n'
-  pdf += 'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n'
-  return Buffer.from(pdf)
-}
-
-const files = [
-  { name: 'Sintetično gradivo.txt', mimeType: 'text/plain', buffer: Buffer.from(fixtureText) },
-  { name: 'Sintetična teorija.pdf', mimeType: 'application/pdf', buffer: fixturePdf() },
-]
-const invalidFile = { name: 'Napaka.pdf', mimeType: 'application/pdf', buffer: Buffer.from('broken') }
-
+const archive = Buffer.from(zipSync({ 'manifest.json': strToU8(JSON.stringify(course)) }))
+const outDir = process.env.APP_DIST || 'dist'
+const previousCatalogue = process.env.UCNICA_LOCAL_CATALOG
 const servers = []
-let browser
 const faults = []
 const requests = new Set()
+const writes = []
+let browser
+let fixture
+
 const ready = page => page.waitForFunction(
   () => document.querySelector('#offline')?.textContent === 'Pripravljeno za uporabo brez povezave',
 )
 
+async function setUpCatalogue() {
+  fixture = await mkdtemp(join(tmpdir(), 'ucnica-browser-'))
+  const catalogue = join(fixture, 'prepared.json')
+  await writeFile(catalogue, JSON.stringify({
+    packs: [{ id: 'synthetic-local-course', subjectId, assessmentId, name: course.assessment, file: archiveName }],
+  }))
+  await writeFile(join(fixture, archiveName), archive)
+  process.env.UCNICA_LOCAL_CATALOG = catalogue
+}
+
 async function start(port) {
   const server = await preview({
-    logLevel: 'silent', preview: { host: 'localhost', port },
-    build: { outDir: process.env.APP_DIST || 'dist' },
+    logLevel: 'silent', preview: { host: 'localhost', port }, build: { outDir },
   })
   servers.push(server)
   return server.resolvedUrls.local[0]
@@ -73,144 +96,173 @@ async function open(page, origin, route) {
   await page.locator('h1').waitFor()
 }
 
-async function importFiles(page, uploads, review) {
-  await page.locator('#files').setInputFiles(uploads)
-  await page.getByRole('heading', { name: 'Predogled uvoza' }).waitFor()
-  await review?.(page.getByRole('dialog'))
-  await page.getByRole('button', { name: 'Potrdi uvoz' }).click()
-  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+const nav = (page, name) => page.getByRole('link', { name, exact: true })
+
+async function openBackup(page) {
+  const dialog = page.getByRole('dialog')
+  if (!await dialog.isVisible()) await page.getByRole('button', { name: 'Varnostna kopija', exact: true }).click()
+  await dialog.getByRole('heading', { name: 'Varnostna kopija', exact: true }).waitFor()
+  return dialog
 }
 
-async function backup(page, originals) {
-  await page.locator('#include-originals').setChecked(originals)
+async function backup(page) {
+  const dialog = await openBackup(page)
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Izvozi kopijo' }).click()
+  await dialog.getByRole('button', { name: 'Izvozi kopijo', exact: true }).click()
   const file = await download
   const bytes = await readFile(await file.path())
   const entries = unzipSync(bytes)
   const manifest = JSON.parse(strFromU8(entries['manifest.json']))
-  assert.equal(manifest.includesOriginals, originals)
-  return { bytes, manifest, entries }
+  assert.equal(manifest.kind, 'backup')
+  assert.equal(manifest.state.packs?.length ?? 0, 0)
+  assert.equal(manifest.state.materials?.length ?? 0, 0)
+  assert.deepEqual(Object.keys(entries), ['manifest.json'])
+  assert(!JSON.stringify(manifest).includes(privateSource))
+  return { bytes, manifest }
+}
+
+async function restoreBackup(page, bytes) {
+  const dialog = await openBackup(page)
+  await dialog.locator('#files').setInputFiles({ name: 'kopija.zip', mimeType: 'application/zip', buffer: bytes })
+  await dialog.getByRole('heading', { name: 'Obnovi napredek', exact: true }).waitFor()
+  await dialog.getByRole('button', { name: 'Potrdi obnovitev', exact: true }).click()
+  await dialog.waitFor({ state: 'hidden' })
 }
 
 try {
+  const distFiles = await readdir(outDir, { recursive: true })
+  assert(!distFiles.some(file => file.includes(archiveName) || file.includes('__ucnica')))
+  const worker = await readFile(join(outDir, 'sw.js'), 'utf8')
+  assert(!worker.includes(archiveName) && !worker.includes('__ucnica'))
+
+  await setUpCatalogue()
   const primary = await start(43182)
   const restore = await start(43183)
   assert.notEqual(new URL(primary).origin, new URL(restore).origin)
+  const catalogueUrl = new URL('__ucnica/catalog.json', primary)
+  const localCatalogue = await fetch(catalogueUrl)
+  assert.equal(localCatalogue.status, 200)
+  assert.equal(localCatalogue.headers.get('cache-control'), 'no-store')
+  assert.equal((await localCatalogue.json()).packs[0].file, archiveName)
+  assert.equal((await fetch(catalogueUrl, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403)
+  assert.equal((await fetch(new URL('__ucnica/packs/other.zip', primary))).status, 404)
   browser = await chromium.launch({ channel: process.env.APP_BROWSER || 'chrome' })
   const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 900 } })
   context.setDefaultTimeout(10_000)
   context.on('page', page => page.on('pageerror', error => faults.push(error.message)))
   context.on('request', request => {
     const url = new URL(request.url())
-    if (['http:', 'https:'].includes(url.protocol)) requests.add(url.origin)
+    if (['http:', 'https:'].includes(url.protocol)) {
+      requests.add(url.href)
+      if (request.method() !== 'GET') writes.push(request.method() + ' ' + url.pathname)
+    }
   })
 
   const page = await context.newPage()
   await open(page, primary, first + '/danes')
   await ready(page)
-  await page.getByRole('link', { name: 'Preizkusi Demo' }).click()
-  await page.getByRole('link', { name: 'Začni učenje' }).click()
-  await page.getByText('Pokaži zakaj', { exact: true }).click()
-  await page.locator('.katex').first().waitFor()
-  await page.getByRole('link', { name: 'Reši prvi korak' }).click()
-  assert.equal(await page.getByText('Za povprečno normalno napetost uporabiš površino prereza.', { exact: true }).count(), 0)
-  await page.getByRole('radio', { name: 'Dolžino palice' }).check()
-  await page.getByRole('button', { name: 'Preveri' }).click()
-  await page.getByText('Zamisli si, da palico prerežeš pravokotno na silo.', { exact: false }).waitFor()
-  await page.getByRole('radio', { name: 'Površino A' }).check()
-  await page.getByRole('button', { name: 'Preveri' }).click()
+  await page.getByRole('region', { name: 'Napredek', exact: true }).waitFor()
+  assert.equal(await nav(page, 'Napredek').count(), 0)
+  assert.equal(await nav(page, 'Gradiva').count(), 0)
+  assert.equal(await page.getByRole('option', { name: 'Demo', exact: true }).count(), 0)
+  assert.equal(await page.locator('input[type=file]:visible').count(), 0)
+  await nav(page, 'Snov').click()
+  await page.getByRole('heading', { name: 'Ravnotežje prereza', exact: true }).waitFor()
+  assert.equal(await page.getByRole('heading', { name: 'Izpitno vprašanje', exact: true }).count(),0)
+  await page.locator('.diagram-stage').getByText('Os napetosti',{exact:true}).waitFor()
+  await page.locator('.archive-marker').getByText('V starih vprašanjih',{exact:true}).waitFor()
+  await page.locator('.lecture-equation .katex-display').waitFor()
+  await page.getByText('osna sila [N]',{exact:true}).waitFor()
+  await page.evaluate(hash=>location.hash=hash,'#'+first+'/snov/'+topicId+'~preizkus-izpeljava')
+  await page.getByRole('heading', { name: 'Ravnotežje prereza', exact: true }).waitFor()
+  assert.equal(await page.getByRole('heading', { name: 'Kaj napišem', exact: true }).count(),0)
+  assert.equal(await page.getByText(course.topics[0].lessons[0].question, {exact:true}).count(),0)
+  await page.getByRole('link', { name: 'Vadi to temo' }).click()
+  assert.equal(await page.getByText(course.exercises[0].steps[0].explanation, { exact: true }).count(), 0)
+  await page.getByRole('radio', { name: 'Dolžina', exact: true }).check()
+  await page.getByRole('button', { name: 'Preveri', exact: true }).click()
+  await page.getByText('Premisli, po kateri površini se prenaša sila.', { exact: false }).waitFor()
+  await page.getByRole('radio', { name: 'Površina', exact: true }).check()
+  await page.getByRole('button', { name: 'Preveri', exact: true }).click()
   await page.getByRole('button', { name: 'Naslednji korak' }).click()
   await page.locator('[name=answer]').fill('40 MPa')
+
+  assert([...requests].some(url => new URL(url).pathname.endsWith('/__ucnica/catalog.json')))
+  assert([...requests].some(url => new URL(url).pathname.endsWith('/__ucnica/packs/' + archiveName)))
+  const privateCached = await page.evaluate(async () => {
+    for (const name of await caches.keys()) {
+      const entries = await (await caches.open(name)).keys()
+      if (entries.some(request => new URL(request.url).pathname.includes('/__ucnica/'))) return true
+    }
+    return false
+  })
+  assert.equal(privateCached, false)
+  console.log('Pripravljeni paket se sam naloži in ostane zunaj javnega izdelka in servisnega predpomnilnika.')
+
   await context.setOffline(true)
   await page.close()
-
   const reopened = await context.newPage()
   await open(reopened, primary, draftRoute)
   await ready(reopened)
   assert.equal(await reopened.locator('[name=answer]').inputValue(), '40 MPa')
-  await reopened.getByRole('button', { name: 'Preveri' }).click()
+  await reopened.getByRole('button', { name: 'Preveri', exact: true }).click()
   await reopened.getByRole('button', { name: 'Zaključi vajo' }).click()
   await reopened.getByRole('heading', { name: 'Vaja je končana' }).waitFor()
-  await reopened.getByRole('link', { name: 'Napredek' }).click()
-  await reopened.getByText('1/2 pravilnih prvih poskusov · 1/1 pravilnih ponovitev', { exact: true }).waitFor()
-  await reopened.getByRole('link', { name: 'Kartice' }).click()
+  await nav(reopened, 'Danes').click()
+  const progress = reopened.getByRole('region', { name: 'Napredek', exact: true })
+  await progress.getByText('1 od 1 tem v vaji', { exact: true }).waitFor()
+  await progress.getByText('1/2 pravilnih prvih poskusov · 1/1 pravilnih ponovitev', { exact: true }).waitFor()
+  await nav(reopened, 'Kartice').click()
+  assert.equal(await reopened.locator('.flash-card canvas').count(), 0)
+  await reopened.getByRole('button', { name: 'Obrni kartico' }).click()
+  await reopened.locator('.flash-card canvas').waitFor()
+  await reopened.getByRole('button', { name: 'Kratki priklic' }).click()
   assert.equal(await reopened.getByText('1 MPa.', { exact: true }).count(), 0)
   await reopened.getByRole('button', { name: 'Obrni kartico' }).click()
   await reopened.getByText('1 MPa.', { exact: true }).waitFor()
   await reopened.getByRole('button', { name: 'Težko' }).click()
   await reopened.reload()
   await ready(reopened)
-  await reopened.getByRole('heading', { name: 'Kaj je naklon grafa F v odvisnosti od podaljška?' }).waitFor()
-  console.log('Demo, KaTeX, osnutek, napredek in kartica delujejo po ponovnem odprtju brez omrežja.')
+  await reopened.getByRole('button', { name: 'Kratki priklic' }).click()
+  await reopened.getByRole('heading', { name: 'Kako izračunam osno napetost?' }).waitFor()
+  console.log('KaTeX, osnutek, napredek in kartica delujejo po ponovnem odprtju brez omrežja.')
 
-  await open(reopened, primary, first + '/gradiva')
-  await importFiles(reopened, [...files, invalidFile], dialog => dialog.getByText('Napaka.pdf', { exact: false }).waitFor())
-  await reopened.getByRole('button', { name: /Sintetična teorija\.pdf/ }).click()
-  await reopened.getByText('Teorija: sinteticen primer natezne palice.', { exact: true }).waitFor()
-  await reopened.getByRole('button', { name: 'Prikaži stran PDF' }).click()
-  await reopened.waitForFunction(() => {
-    const canvas = document.querySelector('#pdf')
-    return canvas.width > 300 && canvas.getContext('2d').getImageData(0, 0, 1, 1).data[3] > 0
-  })
-  await importFiles(reopened, files)
-  await reopened.getByText('2 dvojnikov preskočenih.', { exact: false }).waitFor()
-  await reopened.getByRole('button', { name: /Sintetično gradivo\.txt/ }).click()
-  await reopened.getByLabel('Aktualno za to ocenjevanje').check()
-  await reopened.getByRole('button', { name: 'Predlagaj učne cilje iz označenih strani' }).click()
-  await reopened.getByRole('heading', { name: 'Snov' }).waitFor()
-  await reopened.getByRole('link', { name: 'Gradiva' }).click()
-  const packageA = await packageWithImage(192)
-  await importFiles(reopened, packageA)
-  await reopened.getByText('Obseg za potrditev', { exact: true }).waitFor()
-  await reopened.getByRole('link', { name: 'Snov' }).click()
-  await reopened.getByRole('link', { name: /Preizkus raztezka/ }).click()
-  await reopened.locator('.katex').first().waitFor()
-  await reopened.getByRole('link', { name: 'Gradiva' }).click()
-  const full = await backup(reopened, true)
-  const partial = await backup(reopened, false)
-  assert.equal(full.manifest.state.materials.length, 2)
-  assert.equal(full.manifest.state.packs.filter(pack => pack.topics.some(topic => topic.id === 'test-palica')).length, 1)
-  assert.equal(full.manifest.state.reviews.length, 1)
-  assert.equal(full.manifest.state.events.filter(event => event.type === 'attempt').length, 3)
-  assert.deepEqual(full.manifest.state.materials.map(file => file.original && full.entries[file.original]?.length),
-    files.map(file => file.buffer.length))
-  assert(partial.manifest.state.materials.every(file => !file.original))
-  console.log('Paket ZIP, PDF z lokalnim workerjem, podvojeni uvoz in varnostni kopiji delujejo brez omrežja.')
-
-  const packageB = await packageWithImage(512)
-  await importFiles(reopened, packageB)
-  await reopened.getByRole('heading', { name: '1. kolokvij (nov uvoz)', exact: true }).waitFor()
-  await reopened.getByRole('link', { name: 'Gradiva' }).click()
-  await importFiles(reopened, packageB)
-  await reopened.getByRole('heading', { name: '1. kolokvij (nov uvoz)', exact: true }).waitFor()
-  await reopened.getByRole('link', { name: 'Gradiva' }).click()
-  const imageVersions = await backup(reopened, true)
-  const imagePacks = imageVersions.manifest.state.packs.filter(pack => pack.assets?.length)
-  assert.equal(imagePacks.length, 2)
-  assert.equal(new Set(imagePacks.map(pack => pack.fingerprint)).size, 2)
-  assert.equal(new Set(imagePacks.map(pack => imageVersions.entries[pack.assets[0].blob].length)).size, 2)
-  console.log('Spremenjena slika ustvari ločeno različico paketa; ponovitev istega ZIP-a jo ohrani eno.')
+  const exported = await backup(reopened)
+  assert.equal(exported.manifest.state.reviews.length, 1)
+  const attempts = exported.manifest.state.events.filter(event => event.type === 'attempt')
+  assert.equal(attempts.length, 3)
+  assert.deepEqual(attempts.map(({ ok, first }) => [ok, first]), [[false, true], [true, false], [true, true]])
 
   await context.setOffline(false)
   const restored = await context.newPage()
-  await open(restored, restore, first + '/gradiva')
-  assert.equal(await restored.getByRole('heading', { name: 'Uvožene datoteke' }).count(), 0)
-  const copy = { name: 'kopija.zip', mimeType: 'application/zip', buffer: full.bytes }
-  for (let index = 0; index < 2; index++) {
-    await importFiles(restored, copy, dialog => dialog.getByText('z izvirniki', { exact: false }).waitFor())
-  }
-  await restored.getByRole('heading', { name: 'Uvožene datoteke' }).waitFor()
-  assert.equal(await restored.getByRole('button', { name: /Sintetično gradivo\.txt/ }).count(), 1)
-  const restoredCopy = await backup(restored, true)
-  assert.equal(restoredCopy.manifest.state.materials.length, 2)
-  assert.equal(restoredCopy.manifest.state.events.length, full.manifest.state.events.length)
-  await open(restored, restore, demo + '/kartice')
-  await restored.getByRole('heading', { name: 'Kaj je naklon grafa F v odvisnosti od podaljška?' }).waitFor()
+  await open(restored, restore, first + '/kartice')
+  await restored.getByRole('button', { name: 'Kratki priklic' }).click()
+  await restored.getByRole('heading', { name: 'Koliko MPa je 1 N/mm²?' }).waitFor()
+  const dialog = await openBackup(restored)
+  await dialog.locator('#files').setInputFiles({ name: archiveName, mimeType: 'application/zip', buffer: archive })
+  await dialog.getByRole('alert').getByText('Izberi varnostno kopijo napredka iz Učnice.', { exact: true }).waitFor()
+  assert.equal(await dialog.getByRole('button', { name: /Potrdi/ }).count(), 0)
+  await dialog.getByRole('button', { name: /Zapri/ }).first().click()
+  await restoreBackup(restored, exported.bytes)
+  await restoreBackup(restored, exported.bytes)
+  const roundTrip = await backup(restored)
+  assert.equal(roundTrip.manifest.state.reviews.length, 1)
+  assert.equal(roundTrip.manifest.state.events.length, exported.manifest.state.events.length)
+  await open(restored, restore, first + '/kartice')
+  await restored.getByRole('heading', { name: 'Kako izračunam osno napetost?' }).waitFor()
   assert.deepEqual(faults, [])
-  assert.deepEqual([...requests].sort(), [new URL(primary).origin, new URL(restore).origin].sort())
-  console.log('Kopija na drugem izvoru ohrani gradiva, poskuse in ponovitve; brez zunanjih omrežnih zahtev.')
+  assert.deepEqual(writes, [])
+  assert.deepEqual([...new Set([...requests].map(url => new URL(url).origin))].sort(),
+    [new URL(primary).origin, new URL(restore).origin].sort())
+  console.log('Učna datoteka ni sprejeta prek kopij. Dvojni uvoz napredka obdrži en zapis in ne kliče zunanjih storitev.')
 } finally {
   await browser?.close()
   await Promise.all(servers.map(server => new Promise(resolve => server.httpServer.close(resolve))))
+  if (previousCatalogue == null) delete process.env.UCNICA_LOCAL_CATALOG
+  else process.env.UCNICA_LOCAL_CATALOG = previousCatalogue
+  if (fixture) {
+    await unlink(join(fixture, archiveName)).catch(() => {})
+    await unlink(join(fixture, 'prepared.json')).catch(() => {})
+    await rmdir(fixture)
+  }
 }
