@@ -1,0 +1,23 @@
+/node_modules/
+/dist/
+/dist-*/
+/navodila/
+/strojni elementi/
+/local/
+/test-results/
+/playwright-report/
+/tmp/
+/.groupedtimelineinclude
+.env
+.env.*
+*.pdf
+*.heic
+*.HEIC
+*.docx
+*.pptx
+*.xlsx
+*.zip
+*.course.json
+*.backup.json
+*.gguf
+*.safetensors

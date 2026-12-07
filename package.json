@@ -1,0 +1,27 @@
+{
+  "name": "ucna-delavnica",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "^22.13.0 || ^24.0.0" },
+  "scripts": {
+    "dev": "vite --host localhost",
+    "test": "node --test \"test/*.test.js\"",
+    "test:browser": "node scripts/test-browser.mjs",
+    "build": "vite build && node scripts/check-dist.mjs",
+    "preview": "vite preview --host localhost",
+    "check:publication": "node scripts/publication.mjs check",
+    "export:source": "node scripts/publication.mjs export"
+  },
+  "dependencies": {
+    "@fontsource/barlow-condensed": "5.3.1",
+    "@fontsource/ibm-plex-sans": "5.3.1",
+    "fflate": "0.8.4",
+    "katex": "0.19.1",
+    "pdfjs-dist": "6.5.438"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2",
+    "vite": "8.4.1"
+  }
+}
